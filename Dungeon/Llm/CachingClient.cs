@@ -40,8 +40,10 @@ public sealed class CachingClient : ILlmClient
 
     public static string Key(LlmRequest r)
     {
-        var material = string.Join("\u001f", "v1", r.Model,
-            r.Temperature.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+        // v2: temperature and reasoning effort are optional ("default" = parameter not sent).
+        var material = string.Join("\u001f", "v2", r.Model,
+            r.Temperature?.ToString("R", System.Globalization.CultureInfo.InvariantCulture) ?? "default",
+            r.ReasoningEffort ?? "default",
             r.MaxOutputTokens.ToString(), r.PromptType, r.System, r.User);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
     }

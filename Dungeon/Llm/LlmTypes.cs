@@ -1,12 +1,15 @@
 namespace Dungeon.Llm;
 
+// Temperature and ReasoningEffort are null when the parameter must not be sent (some models
+// reject one or the other); see LlmSettings.
 public sealed record LlmRequest(
     string Model,
-    double Temperature,
+    double? Temperature,
     string PromptType,
     string System,
     string User,
-    int MaxOutputTokens = 300);
+    int MaxOutputTokens = 300,
+    string? ReasoningEffort = null);
 
 public sealed record LlmResponse(
     string Text,

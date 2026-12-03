@@ -30,18 +30,39 @@ public sealed class OpenAiClient : ILlmClient
         _backoff = backoff ?? (attempt => TimeSpan.FromSeconds(Math.Min(60, Math.Pow(2, attempt))));
     }
 
-    public static string BuildBody(LlmRequest r) => new JsonObject
+    public static string BuildBody(LlmRequest r)
     {
-        ["model"] = r.Model,
-        ["temperature"] = r.Temperature,
-        ["max_output_tokens"] = r.MaxOutputTokens,
-        ["input"] = new JsonArray
+        var body = new JsonObject
         {
-            new JsonObject { ["role"] = "system", ["content"] = r.System },
-            new JsonObject { ["role"] = "user", ["content"] = r.User }
-        },
-        ["text"] = new JsonObject { ["format"] = new JsonObject { ["type"] = "json_object" } }
-    }.ToJsonString();
+            ["model"] = r.Model,
+            ["max_output_tokens"] = r.MaxOutputTokens,
+            ["input"] = new JsonArray
+            {
+                new JsonObject { ["role"] = "system", ["content"] = r.System },
+                new JsonObject { ["role"] = "user", ["content"] = r.User }
+            },
+            ["text"] = new JsonObject { ["format"] = new JsonObject { ["type"] = "json_object" } }
+        };
+        // Sent only when configured: reasoning models may reject a temperature, and models without
+        // reasoning reject an effort.
+        if (r.Temperature is { } temperature)
+            body["temperature"] = temperature;
+        if (!string.IsNullOrEmpty(r.ReasoningEffort))
+            body["reasoning"] = new JsonObject { ["effort"] = r.ReasoningEffort };
+        return body.ToJsonString();
+    }
+
+    // A 400 about one of the two optional parameters is a settings problem; say how to fix it.
+    private static string Hint(HttpStatusCode status, string body)
+    {
+        if (status != HttpStatusCode.BadRequest)
+            return "";
+        if (body.Contains("temperature", StringComparison.OrdinalIgnoreCase))
+            return " — if this model does not accept a temperature, set OPENAI_TEMPERATURE=default in .env";
+        if (body.Contains("reasoning", StringComparison.OrdinalIgnoreCase))
+            return " — if this model does not accept a reasoning effort, set OPENAI_REASONING_EFFORT=default in .env";
+        return "";
+    }
 
     public async Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken ct = default)
     {
@@ -74,7 +95,7 @@ public sealed class OpenAiClient : ILlmClient
 
                 var retryable = response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500;
                 if (!retryable || attempt >= _maxAttempts)
-                    throw new LlmException($"OpenAI returned {(int)response.StatusCode}: {Truncate(text, 300)}");
+                    throw new LlmException($"OpenAI returned {(int)response.StatusCode}: {Truncate(text, 300)}{Hint(response.StatusCode, text)}");
                 await Task.Delay(RetryDelay(response, attempt), ct);
             }
         }

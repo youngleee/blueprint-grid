@@ -40,8 +40,10 @@ public class RobustnessTests : IDisposable
         var path = Path.Combine(RepoRoot(), ".env.example");
         var s = LlmSettings.Load(path);
         Assert.Equal("openai", s.Provider);
-        Assert.DoesNotContain(" ", s.Model);
-        Assert.DoesNotContain("#", s.CacheDir);
+        Assert.Equal("gpt-6-luna", s.Model);
+        Assert.Equal(0.0, s.Temperature);
+        Assert.Equal("none", s.ReasoningEffort);
+        Assert.Equal("cache/llm", s.CacheDir);
     }
 
     [Theory]

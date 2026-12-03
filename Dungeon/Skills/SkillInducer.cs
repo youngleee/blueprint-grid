@@ -27,8 +27,8 @@ public enum AdmissionMode { Tested, Valid }
 // Asks the LLM for a skill, admits it through validator + scenario tests, and feeds every rejection
 // back for another attempt (PLAN §6.3). The LLM only proposes; nothing it writes is executed
 // unless it passes admission, and even then it only runs through the interpreter.
-public sealed class SkillInducer(ILlmClient client, string model, double temperature, SkillForm form,
-    ScenarioTestOptions? tests = null, AdmissionMode admission = AdmissionMode.Tested)
+public sealed class SkillInducer(ILlmClient client, string model, double? temperature, SkillForm form,
+    ScenarioTestOptions? tests = null, AdmissionMode admission = AdmissionMode.Tested, string? reasoningEffort = null)
 {
     public SkillForm Form => form;
     public AdmissionMode Admission => admission;
@@ -45,7 +45,7 @@ public sealed class SkillInducer(ILlmClient client, string model, double tempera
         {
             var user = InducePrompts.User(request, library, form, previous);
             var r = await client.CompleteAsync(new LlmRequest(model, temperature, InducePrompts.PromptType, system, user,
-                InducePrompts.MaxOutputTokens), ct);
+                InducePrompts.MaxOutputTokens, reasoningEffort), ct);
 
             Skill? skill = null;
             string feedback;

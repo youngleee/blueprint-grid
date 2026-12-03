@@ -127,7 +127,7 @@ async Task<int> Run()
         };
         var metered = network is null ? null : new MeteredClient(network, budget);
         llm = new CachingClient(metered, cacheDir, mode);
-        decider = new LlmDecider(llm, settings.Model, settings.Temperature);
+        decider = new LlmDecider(llm, settings.Model, settings.Temperature, settings.ReasoningEffort);
     }
 
     Console.WriteLine($"condition {condition}, tier {tier}, {seeds.Count} seeds, max {maxDecisions} decisions");
@@ -148,7 +148,8 @@ async Task<int> Run()
         var a => throw new ArgumentException($"--admission must be tested or valid, not '{a}'")
     };
     var inducer = induces && llm is not null
-        ? new SkillInducer(llm, settings.Model, settings.Temperature, ExperimentRunner.FormFor(condition), admission: admission)
+        ? new SkillInducer(llm, settings.Model, settings.Temperature, ExperimentRunner.FormFor(condition), admission: admission,
+            reasoningEffort: settings.ReasoningEffort)
         : null;
     // Ctrl-C / SIGINT / SIGTERM (also from `kill` or `timeout`): stop between decisions and still
     // write run.json (aborted). A second signal is not intercepted and ends the process.
@@ -165,7 +166,8 @@ async Task<int> Run()
     using var onTerm = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, Stop);
     var summary = await ExperimentRunner.RunAsync(new ExperimentConfig(condition, tier, seeds, maxDecisions, outDir,
         provider, settings.Model, settings.Temperature, mode, cacheDir, budget, LoadSkills(librarySource), librarySource,
-        freeze, IntOption("--induce-attempts", 3), IntOption("--induce-calls", 6), Admission: admission),
+        freeze, IntOption("--induce-attempts", 3), IntOption("--induce-calls", 6), Admission: admission,
+        ReasoningEffort: ExperimentRunner.UsesLlm(condition) ? settings.ReasoningEffort : null),
         decider, Console.WriteLine, cts.Token, inducer);
 
     Console.WriteLine($"\nsuccess {summary.Successes}/{summary.Episodes} ({summary.SuccessRate:P0}), " +

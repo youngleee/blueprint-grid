@@ -18,6 +18,27 @@ scripts/run_protocol.sh check    # build, all tests, skill admission, key presen
 `check` must print `Passed!`, two `accepted` skills and `OPENAI_API_KEY found`. Before pulling
 a new version onto the experiment machine, check that the commit's CI run on GitHub is green.
 
+The key is an **OpenAI API key** from platform.openai.com (API billing is separate from a ChatGPT
+subscription; add a few dollars of credit there). `.env.example` already selects `gpt-6-luna`
+with `OPENAI_TEMPERATURE=0` and `OPENAI_REASONING_EFFORT=none`.
+
+### Smoke test (about one cent) — do this before anything else live
+
+The code has only ever talked to stand-ins, so the first real call is the untested step:
+
+```bash
+dotnet run --project Dungeon.Cli -- run --condition A --tier 3 --seeds 1-3 --max-calls 150 --out runs/smoke
+```
+
+| Check | Where | Good | If not |
+|---|---|---|---|
+| Request accepted | console | 3 `seed …` lines, no `ABORTED` | `400 … temperature` → set `OPENAI_TEMPERATURE=default`; `400 … reasoning` → set `OPENAI_REASONING_EFFORT=default`; `401` → key; `404` → model name; `429 insufficient_quota` → add credit |
+| Replies are JSON | `runs/smoke/traces/seed_1.jsonl`, field `raw_reply` | `{"action": …}` | `parse_errors` > 0 in `metrics.csv`: send me a few raw replies |
+| Reasoning is off | `metrics.csv`: `tokens_out / llm_calls` | about 15–40 | hundreds: reasoning tokens are being billed; check `OPENAI_REASONING_EFFORT` in `run.json` |
+| Not truncated | `raw_reply` | no `(output truncated: …)` | same cause as above |
+
+Delete `runs/smoke` afterwards; the cached answers stay and are reused for free.
+
 ## 2. Dry run (no key, no cost, ~5 min)
 
 Runs every phase with the offline stub on small seed sets, to prove the machine and the pipeline
@@ -87,9 +108,11 @@ episode is 10–40 decision calls.
 | variance (3 × 50) | 150 | 6 000 | 0 |
 
 Upper bound ≈ 34 000 decision calls ≈ 27 M input tokens, plus ≈ 2 000 induction calls ≈ 3 M input /
-3 M output tokens. Look up the current per-token price of the model in `.env`
-(`OPENAI_MODEL`, default `gpt-4.1-mini-2025-04-14`) and multiply. Real runs end early on success,
-so the actual figure is typically 40–60 % of the bound. The hard caps per run (`MAX_CALLS=3000`,
+3 M output tokens. With the default `gpt-6-luna` at $0.10 / $0.50 per 1M input / output tokens
+(OpenAI's model page, 2026-11-17 — check the current price) that is **about $5 as an upper bound**;
+real runs end early on success, so expect roughly $2–3. This assumes `OPENAI_REASONING_EFFORT=none`:
+with reasoning on, hidden reasoning tokens are billed as output and the figure rises by an amount
+the smoke test's `tokens_out` will show. For another model, multiply its prices by the token counts. The hard caps per run (`MAX_CALLS=3000`,
 `MAX_TOKENS=6000000`) stop a run cleanly before it can exceed that; raise them only knowingly.
 
 To halve the cost: `HELDOUT=1001-1025`, drop the `*_valid` curricula (edit `phase_train`), or

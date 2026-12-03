@@ -158,12 +158,16 @@ public class CachingClientTests : IDisposable
     [InlineData("system")]
     [InlineData("user")]
     [InlineData("tokens")]
+    [InlineData("reasoning")]
+    [InlineData("no-temperature")]
     public void Key_changes_with_every_input_field(string field)
     {
         var changed = field switch
         {
             "model" => Request with { Model = "m2" },
             "temperature" => Request with { Temperature = 0.1 },
+            "reasoning" => Request with { ReasoningEffort = "none" },
+            "no-temperature" => Request with { Temperature = null },
             "type" => Request with { PromptType = "induce_skill" },
             "system" => Request with { System = "sys2" },
             "user" => Request with { User = "user2" },

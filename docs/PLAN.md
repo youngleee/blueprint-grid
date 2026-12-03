@@ -564,12 +564,37 @@ the only difference is the skill form.
 
 ### 8.1 Model
 
-Cheap OpenAI model via the Responses API (`Dungeon/Llm/OpenAiClient.cs`).
-Default **`gpt-4.1-mini-2025-04-14`** (dated snapshot, overridable with
-`OPENAI_MODEL`); temperature 0; JSON output mode; 300 max output tokens.
-Retries 429/5xx/network errors with exponential backoff (4 attempts); 4xx
-fails immediately. Confirm the model in week 1 by checking JSON validity on a
-first live run.
+Cheap OpenAI model via the Responses API (`Dungeon/Llm/OpenAiClient.cs`),
+called directly with an OpenAI API key. Default **`gpt-6-luna`** ($0.10 /
+$0.50 per 1M input / output tokens, read from OpenAI's model page on
+2026-11-17; overridable with `OPENAI_MODEL`); JSON output mode; 300 max
+output tokens for decisions, 1 500 for induction. Retries 429/5xx/network
+errors (6 attempts, `Retry-After` honoured); 4xx fails immediately.
+
+`gpt-6-luna` is a **reasoning model**, which sets two parameters:
+
+- `OPENAI_REASONING_EFFORT=none` (sent as `reasoning.effort`). The model's
+  own default is `medium`; its hidden reasoning tokens are billed as output
+  and count against `max_output_tokens`, so with 300 tokens a decision reply
+  could be cut off before any text appears. `none` also keeps the "cheap
+  model" condition comparable to a non-reasoning model. Reasoning effort is a
+  possible later comparison (`low`), not part of the main study.
+- `OPENAI_TEMPERATURE=0`. Whether this model accepts a temperature is
+  **not verified** — the documentation read for this plan does not say. If
+  the API rejects it, the error message names the fix:
+  `OPENAI_TEMPERATURE=default` (parameter not sent). The same escape exists
+  for the effort (`OPENAI_REASONING_EFFORT=default`).
+
+Both values are part of every request, the cache key and `run.json`.
+
+**No dated snapshot exists** for `gpt-6-luna` (the only id is the alias), so
+the model behind the name can change. Mitigations: `run.json` records the run
+time; the record/replay cache keeps every reply, so the reported numbers stay
+reproducible offline even if the alias moves; the report states the run dates.
+
+The first live run (docs/TESTING.md R6) checks: the request is accepted, the
+replies are valid JSON, and `tokens_out` per decision is small (about 15–40;
+hundreds would mean reasoning is still on).
 
 ### 8.2 Two prompt types
 

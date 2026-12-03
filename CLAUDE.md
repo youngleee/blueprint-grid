@@ -78,8 +78,9 @@ Options and output layout: `docs/TESTING.md` → *Experiment runs*.
 - **One path for decisions.** CLI and LLM both act through
   `ActionSpace.Execute`. Entity arguments are validated against memory, and the
   error for an unseen id must equal the error for a non-existent one.
-- **Prompts are cache keys.** Any change to prompt text, model, temperature or
-  max tokens changes the cache key and makes old recordings unreplayable.
+- **Prompts are cache keys.** Any change to prompt text, model, temperature,
+  reasoning effort or max tokens changes the cache key and makes old
+  recordings unreplayable.
   That is intended; mention it in the commit message.
 - **Skills are data.** A skill is JSON interpreted by `SkillInterpreter`; it is
   never compiled or executed as code. Conditions are evaluated on a fresh
@@ -110,6 +111,10 @@ Options and output layout: `docs/TESTING.md` → *Experiment runs*.
   `run.json` must exist even for interrupted runs (`aborted_reason`).
 - **New robustness bugs get a test in `RobustnessTests.cs`** and a row in PLAN
   §14.1.
+- **Model parameters come from settings, never from code.** `gpt-6-luna` is a
+  reasoning model: `OPENAI_REASONING_EFFORT` (default `none`) and
+  `OPENAI_TEMPERATURE` (default 0) reach every request through `LlmSettings`;
+  the value `default` omits a parameter for models that reject it.
 - **No network in tests.** Use `ScriptedLlmClient`, `StubHandler` or
   `StubLlmClient`. Never log or persist the API key.
 - **Clone is deep.** Every new piece of mutable world state must be copied in

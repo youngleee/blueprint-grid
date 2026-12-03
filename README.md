@@ -34,7 +34,7 @@ the live runs — see [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 ## Requirements
 
 - .NET SDK 10.0 (pinned through `global.json`)
-- An OpenAI API key for live LLM runs only
+- An OpenAI API key (platform.openai.com) for live LLM runs only; default model `gpt-6-luna`
 - Python 3.8+ for the visualization only
 
 ## Build and test

@@ -150,7 +150,7 @@ Output directory:
 | R3 | Replay is identical | R2, then the same with `--llm replay` | same `metrics.csv` except `cache_hits`; no network |
 | R4 | Replay miss | `--llm replay` with seeds never recorded | stops with `replay cache miss`, `run.json` still written, exit code 1 |
 | R5 | Missing key | `run --condition A` without `.env` | `error: OPENAI_API_KEY is not set`, exit code 2 |
-| R6 | First live run | `.env` with key, `run --condition A --tier 3 --seeds 1-3 --max-calls 150` | 3 episodes; check `traces/` for valid JSON replies, tokens per decision in `metrics.csv` |
+| R6 | First live run (smoke test, see `docs/EXPERIMENTS.md` §1) | `.env` with key, `run --condition A --tier 3 --seeds 1-3 --max-calls 150` | 3 episodes; `run.json` shows `gpt-6-luna`, `temperature` 0, `reasoning_effort` `none`; about 15–40 output tokens per call; check `traces/` for valid JSON replies, tokens per decision in `metrics.csv` |
 | R7 | Budget cap | R6 with `--max-calls 5` | stops after 5 real calls with `budget … reached` |
 | R8 | Cache saves money | rerun R6 unchanged | all calls `cached`, no new tokens billed |
 | R9 | Induction pipeline, offline | `run --condition C --provider stub --tier 3 --seeds 1-20 --out runs/stubC` | ~19/20; `skills induced 2`; `library.json` has 2 skills; `induction.jsonl` shows accepted and rejected attempts with feedback |

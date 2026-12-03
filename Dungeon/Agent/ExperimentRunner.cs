@@ -13,7 +13,7 @@ public sealed record ExperimentConfig(
     string OutputDir,
     string Provider,
     string Model,
-    double Temperature,
+    double? Temperature,
     CacheMode CacheMode,
     string CacheDir,
     LlmBudget Budget,
@@ -23,7 +23,8 @@ public sealed record ExperimentConfig(
     int InduceAttempts = 3,
     int InduceCallsPerEpisode = 6,
     ScenarioTestOptions? Tests = null,
-    AdmissionMode Admission = AdmissionMode.Tested);
+    AdmissionMode Admission = AdmissionMode.Tested,
+    string? ReasoningEffort = null);
 
 public sealed record ExperimentSummary(
     int Episodes,
@@ -184,6 +185,7 @@ public static class ExperimentRunner
             provider = config.Provider,
             model = config.Model,
             temperature = config.Temperature,
+            reasoning_effort = config.ReasoningEffort,
             cache_mode = config.CacheMode.ToString().ToLowerInvariant(),
             cache_dir = config.CacheDir,
             budget = new { max_calls = config.Budget.MaxCalls, max_tokens = config.Budget.MaxTokens },
