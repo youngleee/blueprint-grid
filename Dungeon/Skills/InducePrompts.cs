@@ -112,9 +112,16 @@ public static class InducePrompts
         foreach (var s in library)
             sb.AppendLine($"- {SkillActions.ToAction(s).Signature}: {SkillActions.Describe(s)}");
         sb.AppendLine();
+        var escape = t.Kind == EntityKind.Guard && (t.State == "hostile" || r.Facts.GuardPursuing || r.Facts.GuardAdjacent);
+        if (escape)
+            sb.AppendLine("The guard is chasing the agent: a skill can stop the chase instead of pacifying the guard. " +
+                          "A closed door stops a guard, so the skill may take a second parameter of type door and call close(door) " +
+                          "when the door is open and adjacent, with an effect such as state(d) == closed and not pursued(). " +
+                          "Throwing food at a hostile guard is the other way to stop it.");
+        sb.AppendLine(escape ? "Write one escape skill for this pursuit." : "");
         sb.Append(form == SkillForm.Macro
             ? $"Write one macro that gets the agent past {t.Id} in this situation."
-            : $"Write one new skill with a parameter of type {(t.Kind == EntityKind.Door ? "door" : "guard")} that gets the agent past this kind of obstacle in general, not only {t.Id}.");
+            : $"Write one new skill with a parameter of type {(t.Kind == EntityKind.Door ? "door" : "guard")}{(escape ? " (and optionally a door)" : "")} that gets the agent past this kind of obstacle in general, not only {t.Id}.");
 
         for (var i = 0; i < previous.Count; i++)
         {

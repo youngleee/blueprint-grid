@@ -1,3 +1,4 @@
+using Dungeon.Core;
 using Dungeon.Agent;
 using Dungeon.Skills;
 
@@ -181,6 +182,18 @@ public class ScenarioTesterTests
         // every block; the weak draft is still rejected in 36/40.
         Assert.Equal(40, Accepted("calm_guard_v3"));
         Assert.Equal(4, Accepted("calm_guard_v2"));
+    }
+
+    [Fact]
+    public void Pursuit_induction_prompt_offers_door_and_close()
+    {
+        var guard = new EntitySighting("guard_1", EntityKind.Guard, "guard", new Cell(4, 1), "hostile", 1);
+        var request = new InductionRequest("no skill in the library can be used on this obstacle now",
+            guard, new FactSet(1, new Cell(3, 1), null, false, [], [], true, true, 0, null, null), []);
+        var user = InducePrompts.User(request, [], SkillForm.ClosedLoop, []);
+        Assert.Contains("close(door)", user);
+        Assert.Contains("not pursued()", user);
+        Assert.Contains("optionally a door", user);
     }
 
     [Fact]
