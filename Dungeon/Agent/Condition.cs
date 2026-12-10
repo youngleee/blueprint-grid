@@ -157,6 +157,8 @@ public static class Predicates
             ["dist"] = (1, ValueType.Int),       // Chebyshev distance to last-known position
             ["count"] = (1, ValueType.Int),      // number of held items of a type
             ["has_key"] = (1, ValueType.Bool),   // holding the key that opens door x
+            ["guard_adjacent"] = (0, ValueType.Bool), // a guard is next to the agent and will catch it next turn
+            ["pursued"] = (0, ValueType.Bool),    // a hostile guard can still reach the agent
         };
 
     public static object? Evaluate(string name, IReadOnlyList<string> args, FactSet f)
@@ -168,6 +170,8 @@ public static class Predicates
         return name switch
         {
             "at_exit" => f.Exit is { } x && f.Position == x,
+            "guard_adjacent" => f.GuardAdjacent,
+            "pursued" => f.GuardPursuing,
             "visible" when a == "exit" => f.ExitInSight,
             "visible" => Entity(a)?.InSight ?? false,
             "known" when a == "exit" => f.Exit is not null,

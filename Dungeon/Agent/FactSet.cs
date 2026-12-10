@@ -1,4 +1,5 @@
 using Dungeon.Core;
+using Dungeon.Entities;
 
 namespace Dungeon.Agent;
 
@@ -12,6 +13,8 @@ public sealed record FactSet(
     bool ExitInSight,
     IReadOnlyList<EntitySighting> Inventory,
     IReadOnlyList<EntityFact> Entities,
+    bool GuardAdjacent,
+    bool GuardPursuing,
     int FrontierCells,
     int? NearestFrontierDistance,
     string? LastOutcome)
@@ -23,20 +26,28 @@ public sealed record FactSet(
             .Where(s => s.State == "held")
             .OrderBy(s => s.Id, StringComparer.Ordinal)
             .ToList();
+        // Held items have no position and are listed as inventory. A guard without one has moved
+        // since it was last seen (AgentMemory); it stays in the list with its distance unknown.
         var entities = ctx.Memory.Sightings.Values
-            .Where(s => s.Position is not null)
-            .Select(s => new EntityFact(s,
-                InSight: ctx.World.IsVisible(s.Position!.Value),
-                Distance: pos.Chebyshev(s.Position.Value),
-                Adjacent: pos.Manhattan(s.Position.Value) == 1))
-            .OrderBy(e => e.InSight ? 0 : 1).ThenBy(e => e.Distance).ThenBy(e => e.Sighting.Id, StringComparer.Ordinal)
+            .Where(s => s.Position is not null || s.Kind == EntityKind.Guard)
+            .Select(s => s.Position is { } p
+                ? new EntityFact(s, InSight: s.LastSeenTick == ctx.Tick && ctx.World.IsVisible(p),
+                    Distance: pos.Chebyshev(p), Adjacent: pos.Manhattan(p) == 1)
+                : new EntityFact(s, InSight: false, Distance: null, Adjacent: false))
+            .OrderBy(e => e.InSight ? 0 : 1).ThenBy(e => e.Distance ?? int.MaxValue).ThenBy(e => e.Sighting.Id, StringComparer.Ordinal)
             .ToList();
         var frontier = Navigation.FrontierCells(ctx).ToList();
         int? nearest = frontier.Count == 0 ? null : Navigation.PathDistance(ctx, frontier);
 
+        // `guard_adjacent` is a threat: the guard catches on its next turn unless it is stopped.
+        // `pursued` means a hostile guard can still reach the agent; a closed door between them
+        // clears it even though the guard stays hostile until it gives up.
+        // Both warnings come from what is in sight now, never from the world behind the fog.
+        var guardAdjacent = entities.Any(e => e.InSight && e.Adjacent && e.Sighting.State is "idle" or "alert" or "hostile");
+        var pursued = entities.Any(e => e.InSight && e.Sighting.Kind == EntityKind.Guard && e.Sighting.State == "hostile");
         return new FactSet(ctx.Tick, pos, ctx.Memory.ExitPosition,
             ctx.Memory.ExitPosition is { } exit && ctx.World.IsVisible(exit),
-            inventory, entities, frontier.Count, nearest, ctx.Memory.LastOutcome);
+            inventory, entities, guardAdjacent, pursued, frontier.Count, nearest, ctx.Memory.LastOutcome);
     }
 
     public string ToText()
@@ -58,6 +69,10 @@ public sealed record FactSet(
             lines.AddRange(remembered.Select(e => $"  {Describe(e)}, last seen tick {e.Sighting.LastSeenTick}"));
         }
 
+        if (GuardAdjacent)
+            lines.Add("warning: a guard is next to you; unless you calm, bribe, distract it or move away, it catches you on its next turn");
+        else if (GuardPursuing)
+            lines.Add("warning: a hostile guard is pursuing you; break line of sight and shut a door between you to lose it");
         lines.Add(FrontierCells == 0
             ? "unexplored frontier: none reachable"
             : $"unexplored frontier: {FrontierCells} cells, nearest reachable at distance {NearestFrontierDistance?.ToString() ?? "?"}");
@@ -71,6 +86,8 @@ public sealed record FactSet(
     private static string Describe(EntityFact e)
     {
         var s = e.Sighting;
+        if (s.Position is null)
+            return $"{s.Id} guard, {s.State} when last seen, has moved: position unknown";
         var what = s.Kind switch
         {
             EntityKind.Guard => $"{s.Id} guard at {s.Position}, {s.State}",

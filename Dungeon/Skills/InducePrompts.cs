@@ -31,7 +31,7 @@ public static class InducePrompts
         sb.AppendLine(macro
             ? "You write macros for an agent in a grid dungeon. A macro is a fixed list of actions, saved under a name so the agent can later run it as one action."
             : "You design reusable skills for an agent in a grid dungeon. A skill is a small JSON program that the agent can then use as one action, on any entity of the right kind.");
-        sb.AppendLine("Goal of the agent: reach the exit. Guards block corridors; calm, bribed or distracted guards let it pass, and a guard that stays alert near the agent too long turns hostile and the agent loses. Closed doors block movement. Outcomes of talk, give, throw, lockpicks and pushing doors are uncertain.");
+        sb.AppendLine("Goal of the agent: reach the exit. Guards block corridors; calm, bribed or distracted guards let it pass. A guard that stays alert near the agent too long turns hostile and chases it. A hostile guard catches the agent only when it ends its turn next to the agent; closed doors block guards too and break a chase, and a guard that cannot see the agent for a few ticks gives up. Closed doors block movement. Outcomes of talk, give, throw, lockpicks and pushing doors are uncertain.");
         sb.AppendLine();
         sb.AppendLine("Actions it can call:");
         foreach (var a in space.Actions)
@@ -56,6 +56,8 @@ public static class InducePrompts
         sb.AppendLine("  visible(x), known(x), adjacent(x), has(x) (an item id or type), has_key(d), at_exit()");
         sb.AppendLine("  state(x) == s, type(x) == t, dist(x) <= n, count(t) >= n, state(x) in [a, b]");
         sb.AppendLine("  guard states: idle, alert, calm, distracted, bribed, hostile; door states: open, closed; item states: held, on_floor");
+        sb.AppendLine("  the fact 'guard_adjacent()' means a guard is next to the agent and will catch it next turn unless stopped;");
+        sb.AppendLine("  'pursued()' means a hostile guard can still reach the agent.");
         sb.AppendLine("  types: guard, locked, jammed, key, food, coin, lockpick, tool. x may also be exit.");
         sb.AppendLine();
         sb.AppendLine("Rules:");
@@ -71,7 +73,7 @@ public static class InducePrompts
             sb.AppendLine("- Every parameter must be used. At most 40 calls in the worst case.");
         }
         sb.AppendLine("- \"pre\" says when the skill can be used; \"effect\" says what it achieves and is checked afterwards.");
-        sb.AppendLine("- The effect must be progress: a guard calm, bribed or distracted, a door open, an item held, or the exit reached.");
+        sb.AppendLine("- The effect must be progress: a guard calm, bribed or distracted, a door closed or open, an item held, or the exit reached.");
         sb.AppendLine("- The name must be new: not an action above and not a skill already in the library.");
         sb.AppendLine("- Each call runs to completion before the next; conditions always look at the current situation.");
         sb.AppendLine();

@@ -86,4 +86,19 @@ public class AgentMemoryTests
         Assert.Equal("on_floor", a.Memory.Get("food_1")!.State);
         Assert.Equal("held", b.Memory.Get("food_1")!.State);
     }
+
+    [Fact]
+    public void Guard_that_walks_out_of_sight_keeps_its_last_state_but_loses_its_position()
+    {
+        var guard = new Guard("guard_1", new Cell(4, 1), TestMaps.Traits(patience: 9));
+        var ctx = new AgentContext(TestMaps.World(TestMaps.Corridor, guards: [guard], sightRadius: 3));
+        Assert.Equal(new Cell(4, 1), ctx.Memory.Get("guard_1")!.Position);
+
+        ctx.World.Guards.Single().Position = new Cell(6, 1); // walked off the cell the agent remembers
+        ctx.Do(w => w.Wait());
+
+        var remembered = ctx.Memory.Get("guard_1")!;
+        Assert.Null(remembered.Position);
+        Assert.Equal("idle", remembered.State);
+    }
 }

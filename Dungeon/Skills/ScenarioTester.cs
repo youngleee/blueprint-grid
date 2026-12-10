@@ -66,12 +66,15 @@ public static class ScenarioTester
         if (slots.Count(s => s.Type is ParamType.Guard or ParamType.Door or ParamType.Target) > CorridorEnd - CorridorStart + 1)
             return new ScenarioReport(skill.Name, [], o.Required, o.MaxLost, 0, "too many entity parameters for a test room");
 
+        // Escape skills are tested where they matter: a hostile guard behind the agent and an
+        // open door it can shut. Other skills keep the ordinary obstacle rooms.
+        var escape = IsEscape(skill);
         var cases = new List<ScenarioCase>();
         int attempts = 0, preFailed = 0, alreadyDone = 0;
         while (cases.Count < o.Count && attempts < o.MaxAttempts)
         {
             var seed = o.SeedBase + attempts++;
-            var (world, values, setup) = Build(slots, seed, o, t);
+            var (world, values, setup) = escape ? BuildPursuit(slots, seed, o, t) : Build(slots, seed, o, t);
             var args = values.Take(skill.Params.Count).ToList();
             var ctx = new AgentContext(world);
             var facts = FactSet.From(ctx);
@@ -184,6 +187,83 @@ public static class ScenarioTester
             start, new Cell(Width - 3, CorridorY));
 
         setup.Add($"agent {distance} away");
+        setup.Add(items.Count == 0 ? "holding nothing" : $"holding {string.Join(", ", items.Select(i => i.Type.ToString().ToLowerInvariant()))}");
+        return (new DungeonWorld(new Scenario(map, doors, guards, items), seed, o.SightRadius), args, string.Join(", ", setup));
+    }
+
+    // Skills whose contract talks about a chase, or that shut a door, need a pursuit to mean
+    // anything: a hostile guard, an open door to the agent's west, and the agent in between.
+    private static bool IsEscape(Skill skill) =>
+        skill.Pre.Concat(skill.Effect).Any(c => c.Parsed.ToString().Contains("pursued") || c.Parsed.ToString().Contains("guard_adjacent"))
+        || skill.Effect.Any(c => c.Parsed.ToString().Contains("closed"))
+           && SkillJson.Serialize(skill, indented: false).Contains("\"close\"");
+
+    private static (DungeonWorld World, List<string> Args, string Setup) BuildPursuit(
+        IReadOnlyList<Slot> slots, int seed, ScenarioTestOptions o, ScenarioOptions t)
+    {
+        var rng = Rng.ForStream(seed, "skilltest");
+        var tiles = new Tile[Width, Height];
+        Carve(tiles, 1, 1, 6, 5);
+        Carve(tiles, CorridorStart, CorridorY, CorridorEnd, CorridorY);
+        Carve(tiles, CorridorEnd + 1, 1, Width - 2, 5);
+
+        // One open door between the agent and the pursuer (so the agent can shut it), one hostile
+        // guard on the far side in sight through the doorway, and items in the agent's hand.
+        var doorId = slots.FirstOrDefault(s => s.Type == ParamType.Door)?.FixedId ?? "door_1";
+        var doors = new List<Door> { new(doorId, new Cell(CorridorStart, CorridorY), DoorKind.Jammed, 0, 1.0, isOpen: true) };
+        var guards = new List<Guard>();
+        var items = new List<Item>();
+        var args = new List<string>();
+        var setup = new List<string>();
+        var guardSlot = CorridorStart - 1;
+        var itemCount = 0;
+
+        foreach (var p in slots)
+        {
+            switch (p.Type)
+            {
+                case ParamType.Guard or ParamType.Target:
+                    var gid = p.FixedId ?? $"guard_{guards.Count + 1}";
+                    guards.Add(new Guard(gid, new Cell(guardSlot++, CorridorY), new GuardTraits(
+                        rng.Range(t.CalmMin, t.CalmMax), rng.Range(t.FoodMin, t.FoodMax),
+                        rng.Range(t.CoinMin, t.CoinMax), rng.Range(t.ThrowMin, t.ThrowMax),
+                        t.DistractMinTicks, t.DistractMaxTicks, rng.Next(t.MinPatience, t.MaxPatience + 1)))
+                    {
+                        State = GuardState.Hostile,
+                        LastSeenAgent = new Cell(CorridorStart + 1, CorridorY)
+                    });
+                    args.Add(gid);
+                    setup.Add($"{gid} hostile across the door");
+                    break;
+                case ParamType.Door:
+                    args.Add(doorId);
+                    setup.Add($"{doorId} open between");
+                    break;
+                case ParamType.Int:
+                    args.Add("2");
+                    break;
+                case ParamType.Direction:
+                    args.Add("W");
+                    break;
+                case ParamType.Item:
+                    var type = new[] { ItemType.Food, ItemType.Coin, ItemType.Lockpick }[rng.Next(0, 3)];
+                    var itemId = $"{type.ToString().ToLowerInvariant()}_{++itemCount}";
+                    items.Add(new Item(itemId, type, null));
+                    args.Add(itemId);
+                    break;
+                default:
+                    args.Add("none");
+                    break;
+            }
+        }
+
+        foreach (var type in new[] { ItemType.Food, ItemType.Coin, ItemType.Lockpick })
+            if (rng.Chance(0.5))
+                items.Add(new Item($"{type.ToString().ToLowerInvariant()}_{++itemCount}", type, null));
+        var start = new Cell(CorridorStart + 1, CorridorY);
+        var map = new DungeonMap(tiles, [new Room(1, 1, 6, 5), new Room(CorridorEnd + 1, 1, Width - CorridorEnd - 2, 5)],
+            start, new Cell(Width - 3, CorridorY));
+        setup.Add("agent one cell east of the open door");
         setup.Add(items.Count == 0 ? "holding nothing" : $"holding {string.Join(", ", items.Select(i => i.Type.ToString().ToLowerInvariant()))}");
         return (new DungeonWorld(new Scenario(map, doors, guards, items), seed, o.SightRadius), args, string.Join(", ", setup));
     }

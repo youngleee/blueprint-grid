@@ -21,6 +21,7 @@ Update this table in the same commit as the work it describes.
 | 9 | Experiment protocol script, analysis script (tables, McNemar, curves), `docs/EXPERIMENTS.md` | done; full protocol dry-run with the stub |
 | — | Robustness audit (§14.1): 12 defects found by probing and fuzzing, all fixed with regression tests | done |
 | — | CI on every push: build, tests, admission, stub protocol dry run + trace verification | done |
+| — | Pursuit: guards chase, catching is a turn, doors close, tier 4, escape skills in admission | done; baselines re-measured in §9.1 |
 | 10–12 | Live runs: calibrate, train, held-out test, variance (on the experiment machine) | next — needs API key |
 | 13–15 | Report from `results.md`, qualitative traces | — |
 
@@ -99,6 +100,33 @@ decision horizon — standard in hierarchical RL).
 | Samvelyan et al. (2021), **MiniHack**, arXiv:2109.13202 | Precedent for grid dungeons as agent testbeds |
 | Yao et al. (2023), **ReAct** | Baseline step-wise LLM decision loop |
 | Fikes & Nilsson (1971), **STRIPS** | Precondition/effect representation |
+| Baker et al. (2019), **Emergent Tool Use From Multi-Agent Autocurricula**, arXiv:1909.07528 | "hide-and-seek": agents learn to lock doors, build shelters from boxes and use ramps to cross walls. The closest precedent for *environment-level* action expansion — see below |
+
+**Hide-and-seek, and how this project differs from it.** OpenAI's hide-and-seek
+agents (Baker et al., 2019) are the best-known demonstration of agents that
+acquire new tactics: hiders lock doors with keys, drag boxes into shelters,
+then use ramps to go over the walls. The same tactics were observed with
+random-search baselines, and the authors stress that none of them was
+scripted. Two differences matter here:
+
+1. **Where the new behaviour comes from.** Hide-and-seek agents are trained by
+   multi-agent self-play; a box is a new *use of an existing action* learned
+   from rewards over billions of frames. Our agent writes an explicit,
+   inspectable skill (a JSON program) and a verifier decides whether it joins
+   the action set. The skill is text, so it can be read, replayed, tested and
+   counted. This project therefore measures *verifiable* expansion, not
+   emergent tactics.
+2. **What "new" means.** A shelter or a ramp is not a new action in the
+   environment's API; it is a tactic built from grab / lock / move. The same is
+   true in our world: `close` and pursuit are environment rules, and a skill
+   such as `block_pursuit` only composes them ("if a hostile guard is behind an
+   open door, shut it"). We do not claim the agent invents physics. The claim is
+   that it extends its *usable* action set `A_t` (§3) with a new named action
+   that it did not have, and that the skill transfers to unseen dungeons.
+
+The pursuit rules added after the first dry run make this analogy concrete:
+a hostile guard can be locked out exactly as a hider locks a seeker out, and
+the same mechanism can be used to discover a throw-food-and-run tactic.
 
 ## 5. Environment specification
 
@@ -147,8 +175,10 @@ the `outcome` stream.
 
 **Guard**
 
-Stationary guard on a corridor chokepoint. Talk/give/throw only work while the
-guard is `idle` or `alert`.
+Guard posted on a corridor chokepoint. Talk/give/throw only work while the
+guard is `idle` or `alert`. Its patience runs out if the agent stays in
+detection range; then it turns `hostile`, leaves its post and pursues. It
+cannot open doors, and a closed door blocks both its movement and its sight.
 
 | State | Transition | Probability (range) |
 |---|---|---|
@@ -158,10 +188,17 @@ guard is `idle` or `alert`.
 | `alert` | `give(food)` (adjacent) → `distracted(k)` | p_food ∈ [0.5, 0.9] |
 | `alert` | `give(coin)` (adjacent) → `bribed` (permanent) | p_coin ∈ [0.2, 0.8] |
 | `idle`/`alert` | `throw(item, cell)` within 4 of guard → `distracted(k)` | p_throw ∈ [0.6, 1.0] |
-| `alert` | patience runs out (P ∈ [3, 5] ticks in range, not persuaded) → `hostile` → **episode fails** | 1.0 |
+| `alert` | patience runs out (P ∈ [3, 5] ticks in range, not persuaded) → `hostile`, starts a chase | 1.0 |
+| `hostile` | sees the agent within 3 cells → remembers the spot; walks one cell per tick towards it; adjacent at its turn → **catches, episode fails** | 1.0 |
+| `hostile` | cannot see the agent for 4 ticks → gives up, `idle`, walks back to its post | 1.0 |
 | `distracted(k)` | after k ticks → `alert` (if agent in range) or `idle` | k ∈ [3, 6] |
 
-`idle`, `alert`, `hostile` block movement; `calm`, `bribed`, `distracted` do not.
+A thrown item distracts a hostile guard too (`p_throw`); `talk` and `give` do
+not work on one. `idle`, `alert`, `hostile` block movement; `calm`, `bribed`,
+`distracted` do not. A guard never enters the agent's cell and never catches on
+the turn it becomes hostile or steps next to the agent: catching spends its
+whole turn. Closing a door between the agent and a pursuer blocks both its path
+and its line of sight, which starts the 4-tick give-up.
 Failed interactions cost a tick and patience, which is what makes open-loop
 retrying risky.
 
@@ -173,15 +210,18 @@ retrying risky.
 | `locked` | `use(lockpick, door)` → `open` | p_pick ∈ [0.2, 0.5] per attempt |
 | `jammed` | `use(none, door)` (push) → `open` | p_push ∈ [0.3, 0.6] per attempt |
 
-Closed doors block movement and sight.
+Closed doors block movement and sight — for the agent and for guards. Opening
+works as before, from either side, and `close(door)` shuts an open door again
+(invalid without a tick if it is already closed, not adjacent, or a guard stands
+in it).
 
 **Placement (implemented in `ScenarioGenerator`):** obstacles go on corridor
 cells whose removal disconnects start from exit (chokepoints), spread along the
 room chain. Each obstacle's required item (key for its locked door, food for a
 guard) is placed in a room reachable while that obstacle and all later ones are
 closed — solvable by construction. Extra items (coin, lockpick, food, tool) are
-alternatives and distractors. Tiers: 1 = one guard, 2 = locked + jammed door,
-3 = all three.
+alternatives and distractors. Tiers: 1 = one guard, 2 = locked + jammed door, 3 = all three,
+4 = two guards + both doors (pursuit situations).
 
 **Trap (SHOULD, not implemented)** — hidden; `look` reveals it within radius 1 with p_detect ∈
 [0.4, 0.8]; `use(tool, trap)` disarms; stepping on it fails the episode.
@@ -201,12 +241,13 @@ in rooms, picked up with `pick_up`. `tool` is a distractor until traps exist.
 | `give` | `item, guard` | guard adjacent (Chebyshev 1); food → distracted, coin → bribed |
 | `throw` | `item, cell` | cell within 3, floor, line of sight; distracts guards within 4 |
 | `use` | `item \| none, door` | door orthogonally adjacent; `none` = push |
+| `close` | `door` | open door orthogonally adjacent; blocks guards too |
 
 Every action returns `success`, `failed` (a tick passed, no effect) or
 `invalid` (impossible now, **no tick**). The episode ends `succeeded` on the
-exit cell or `failed` when a guard turns hostile; afterwards every action is
-`invalid`. A valid primitive costs 1 tick; a primitive **chosen by the LLM**
-costs 1 decision.
+exit cell or `failed` when a hostile guard catches the agent; afterwards every
+action is `invalid`. A valid primitive costs 1 tick; a primitive **chosen by
+the LLM** costs 1 decision.
 
 ### 5.6 Observation → facts
 
@@ -249,6 +290,8 @@ preconditions, effects and branches, and evaluated against a `FactSet`:
 | `dist(x)` | int | Chebyshev distance to last-known position |
 | `count(t)` | int | held items of type or id `t` |
 | `has_key(d)` | bool | holding the key that opens door `d` |
+| `guard_adjacent()` | bool | a guard is next to the agent and will catch it on its next turn unless stopped |
+| `pursued()` | bool | a hostile guard is in sight (a closed door between agent and guard clears it) |
 
 Combine with `and`, `or`, `not`, parentheses or `and(...)`/`or(...)`/`not(...)`;
 compare with `== != < <= > >=` and `in [a, b]`. Parameter names (e.g. `g`) are
@@ -278,7 +321,7 @@ loop until goal | failure | decision budget exhausted:
 **Implemented (weeks 5–6)** without the `applicable` filter and `Induce` step:
 
 - `ActionSpace` (`Dungeon/Agent/ActionSpace.cs`) is `A_t`: a registry of named
-  actions with typed parameters. It starts with the 8 primitives and 2 helpers
+  actions with typed parameters. It starts with the 9 primitives and 3 helpers
   for every condition; skills will be registered into it. **Every** decision
   (CLI or LLM) goes through `ActionSpace.Execute`, which validates arguments
   and records the outcome as `last action`.
@@ -391,6 +434,9 @@ runs both):
    - **closed-loop rule:** at least one `if`/`until` whose condition reads
      facts (`if: "true"` does not count). A fixed sequence is rejected as a
      macro. For ablation E the inverse *macro form* applies (§7.3);
+   - the effect must claim progress: a guard calm / bribed / distracted, a
+     door open (or closed, for an escape skill), an item held, the exit
+     reached, or `not guard_adjacent()` / `not pursued()`;
    - not a renamed copy of an existing skill (same params, contract, body).
 2. **Scenario tests** (`ScenarioTester`): generated micro-rooms — start room,
    5-cell corridor, exit room — one entity per skill parameter at the corridor
@@ -401,28 +447,34 @@ runs both):
    effect does not hold yet** (otherwise the test proves nothing). Test seeds
    are fixed and identical for every skill, so pass rates are paired.
    **Accept if the effect is reached in ≥ 16 of 20 rooms and no room ends in
-   a lost episode.**
+   a lost episode.** Skills whose contract mentions a chase, or that close a
+   door, are tested in *pursuit rooms* instead: hostile guard across an open
+   door from the agent, one cell from the door. Ordinary obstacle rooms make
+   an escape skill meaningless.
 3. **Feedback:** on rejection, `AdmissionResult.Feedback()` lists either the
    validator errors or every test room (setup → outcome). Week 8 feeds this
    text back to the LLM.
 
 **Calibration** (the threshold is not a guess). Three hand-written drafts of
 `calm_guard` (`Dungeon.Tests/Fixtures/`) with known full-episode quality
-(RD, tier 3, 200 seeds): v1 97.5 %, v3 95.5 %, v2 85.5 % (R: 87.5 %). Each was
+(RD, tier 3, 200 seeds): v1 97.5 %, v3 95.5 %, v2 85.5 % (R: 84.0 %). Each was
 tested on 40 disjoint blocks of 20 rooms:
 
 | Rule | v1 accepted | v3 accepted | v2 (weak) accepted |
 |---|---|---|---|
 | pass rate ≥ 17/20 only | 36/40 | 39/40 | 19/40 |
 | pass rate ≥ 16/20 only | 39/40 | 40/40 | 29/40 |
-| **≥ 16/20 and no lost episode** (chosen) | 39/40 | 37/40 | **4/40** |
+| **≥ 16/20 and no lost episode** (chosen, then) | 39/40 | 37/40 | **4/40** |
+| ≥ 16/20 and no lost episode (pursuit rules) | 39/40 | 40/40 | **4/40** |
 
 Pass rates barely separate the drafts (median 94 / 94 / 82 %); *losing the
 episode* does — v2 lost an episode in 20/20 blocks, v1 in 0/20. Hence the
 zero-loss rule. Measured error rates on these drafts: a good skill is wrongly
 rejected in ~5 % of seed blocks, a weak one wrongly accepted in ~10 %. The
 default test seeds accept v1 and v3 and reject v2; `ScenarioTesterTests`
-pins all counts above. Testing one skill takes ~10 ms.
+pins the current counts (v3 40/40). The pursuit rules changed v3's number
+because a guard no longer catches on the turn it turns hostile; v1 and v2 are
+unchanged. Testing one skill takes ~10 ms.
 
 The tester also found a flaw in a hand-written skill: `open_door` was
 "applicable" to locked doors without key or lockpick, where it can never
@@ -524,15 +576,21 @@ Design notes, each from a run, not assumed:
 3. *Coin last.* Adjacent bribes are the riskiest attempt; used only when
    throwing and talking failed.
 
+`block_pursuit(g, d)`: pre `known(g)`, `known(d)`, `state(g) == hostile`,
+`state(d) == open`, `adjacent(d)`; effect `state(d) == closed` and
+`not pursued()`. It closes an open door between the agent and a pursuing
+guard. This is the second *kind* of skill in the library: it changes the
+situation rather than pacifying an entity, and it needs `close`.
+
 **Draft history (corrected in week 7; the week-6 notes had v1 and v2 mixed
 up).** Three drafts were written, all kept as test fixtures in
 `Dungeon.Tests/Fixtures/`:
 
 | Draft | Strategy | RD tier 3 (200 seeds) | vs R (exact McNemar) |
 |---|---|---|---|
-| v1 | loop: walk up, coin / food / talk, retreat if still alert | 97.5 % | p = 0.0001 |
-| v2 | coin once, food once (both adjacent), then talk | 85.5 % | p = 0.58 (no better) |
-| v3 (library) | throw food from range, talk with retreat, coin last | 95.5 % | p = 0.005 |
+| v1 | loop: walk up, coin / food / talk, retreat if still alert | 97.5 % | p = 0.000001 |
+| v2 | coin once, food once (both adjacent), then talk | 85.5 % | p = 0.76 (no better) |
+| v3 (library) | throw food from range, talk with retreat, coin last | 95.5 % | p = 0.00012 |
 
 v2 was written to satisfy a unit test that encoded a wrong strategy ("give
 food, and on refusal switch to talking"). Lesson: unit tests check
@@ -666,13 +724,14 @@ to a visible guard; pick up items; explore; open doors with key, lockpick or
 push. It answers the reviewer question "would simple rules do?" and is
 reported alongside A.
 
-First offline numbers for R, seeds 1–50, D_max = 40:
+First offline numbers for R, seeds 1–50, D_max = 40 (re-measured after the
+pursuit rules):
 
 | Tier | Success | Mean decisions | Failures |
 |---|---|---|---|
-| 1 (guard) | 86 % | 11.6 | all `caught by guard_1` |
+| 1 (guard) | 83.0 % | 15.9 | mostly `decision_budget` (chased off the route) |
 | 2 (doors) | 100 % | 19.8 | — |
-| 3 (all) | 86 % | 26.8 | 5 caught, 2 decision budget |
+| 3 (all) | 84.0 % | 28.1 | 3 caught, 29 decision budget |
 
 R's guard failures are the open-loop pattern the project targets: it repeats
 `give(coin, guard)` after refusals until patience runs out. A closed-loop skill
@@ -687,20 +746,25 @@ D_max = 40, same seeds for both (paired):
 
 | Tier | R | RD | only R wins | only RD wins | McNemar (exact) | Mean decisions R → RD |
 |---|---|---|---|---|---|---|
-| 1 | 83.5 % | 93.0 % | 7 | 26 | p = 0.001 | 11.7 → 10.6 |
+| 1 | 83.0 % | 93.0 % | 8 | 28 | p = 0.0012 | 15.9 → 10.6 |
 | 2 | 100 % | 100 % | 0 | 0 | — | 19.8 → 13.2 |
-| 3 | 87.5 % | 95.5 % | 7 | 23 | p = 0.005 | 26.6 → 22.6 |
+| 3 | 84.0 % | 95.5 % | 6 | 29 | p = 0.00012 | 28.1 → 22.6 |
+| 4 | 60.5 % | 69.0 % | — | — | — | 36.2 → 33.6 |
 
 This is the first evidence that a closed-loop, parameterized skill raises
 success under the same decision budget (§3 property 6) — here with a
-hand-written skill. Remaining RD failures (8/200 on tier 3) are a talk refusal
-with patience already low before the skill starts. Whether an LLM can
-*induce* such a skill (C) is the open question for weeks 8–9.
+hand-written skill. Under the pursuit rules R's tier-3 failures are mostly
+decision-budget exhaustions (29/32), not catches: a guard that turns hostile
+now chases the agent away from the route instead of ending the episode. RD's
+remaining 9/200 failures include 8 catches. Tier 4 is harder for both and is
+kept as the pursuit evaluation tier, not as a tier with a known answer.
 
 Caveat: one of three hand-written drafts (v2, §7.2) was no better than R.
 Skill quality matters as much as skill structure; the week-7 scenario tests
-reject that draft (§6.4). The table above was re-run after the `open_door`
-precondition change in week 7; the numbers did not change.
+reject that draft (§6.4). These numbers were re-measured after the pursuit
+rules and after adding `block_pursuit` to the library; tier 2 and the
+R→RD decision means are unchanged. The v1 fixture is 195/200 and v2 171/200
+on tier 3, as before.
 
 ### 9.2 Seeds and phases
 
@@ -918,7 +982,7 @@ reported as results.
 | Cheap model produces invalid DSL | high | medium | JSON mode, grammar in prompt, 2 format examples, feedback loop (3 attempts), validator messages specific |
 | Induced skills are trivial macros anyway | medium | high | Closed-loop is a validator requirement for condition C (§3 property 2); E quantifies the difference |
 | A already solves everything | medium | high | Calibrate D_max in week 5; stochastic entities punish open-loop play |
-| Simple rules (R) already solve everything | medium | high | R is 87.5 % on tier 3 (200 seeds); RD with a closed-loop skill is 95.5 % (p = 0.005), so there is headroom skills can use. Report C vs. R honestly (H4) |
+| Simple rules (R) already solve everything | medium | high | R is 84.0 % on tier 3 (200 seeds); RD with a closed-loop skill is 95.5 % (p = 0.00012), so there is headroom skills can use. Report C vs. R honestly (H4) |
 | LLM-induced skills are worse than hand-written ones | high | high | One of three hand-written `calm_guard` drafts was no better than R. Calibrated scenario tests (§6.4) reject that draft in 36/40 seed blocks; RD is the reference for what a good skill achieves |
 | Scenario tester misjudges skills | medium | high | Measured error rates (§6.4): ~5 % false reject, ~10 % false accept on the calibration drafts. Report accepted skills' full-episode performance, not only their test pass rate |
 | Tester rooms differ from real dungeons | medium | medium | Start distances calibrated on real first sightings; one entity per room. Multi-entity situations are untested — a stated limitation |
@@ -949,6 +1013,7 @@ the protocol uses. Each finding has a regression test in
 | 10 | Protocol: a failing run printed its last lines and continued | later phases ran on missing libraries | each run's full output goes to `$OUT/logs/<run>.log`; a non-zero exit stops the phase; a missing `--skills` input is reported by name |
 | 11 | 8 of 20 000 tier-3 seeds (first: 1936) threw "only 2/3 chokepoints" | any run over such a seed crashed (found by running 5 000 seeds) | the seed gets an alternative layout from stream `layout#1`, `#2`, …; seeds that generated before are unchanged (pinned by a test); 0 of 20 000 fail per tier |
 | 12 | `run_protocol.sh` depended on the working directory | started from elsewhere, every path was wrong | the script changes to the repository root itself |
+| 13 | `Block pursuit` (feature) | — | pursuit rules: `close(door)`, guards leave their post and chase, catching is a separate turn, give up after 4 unseen ticks; guard positions can go stale in memory; escapes get their own test rooms. Regression tests in `GuardTests` (`PursuitTests`, `CloseDoorTests`) |
 
 **Checked and found robust:**
 - Fuzzing: 1 000 episodes of random model replies (bad JSON, wrong types,
@@ -961,8 +1026,10 @@ the protocol uses. Each finding has a regression test in
 - Skill parser and condition parser on deep nesting (JSON depth limit
   enforced), huge numbers, empty input.
 - All 150 seeds the protocol uses generate, and so do 20 000 per tier.
-- Headline numbers unchanged by every fix: R 175/200 and RD 191/200 on tier
-  3; the stub dry run (25 runs) replays without a single mismatch.
+- Headline numbers after the pursuit change (a feature, not a fix): R 168/200,
+  RD 191/200 on tier 3; RD was unchanged, R's failure mode moved to the
+  decision budget. The stub dry run (25 runs) replays without a single
+  mismatch.
 - An interrupted protocol resumes: finished runs are skipped, the
   interrupted one is redone, the cache makes repeated prompts free.
 

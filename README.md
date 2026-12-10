@@ -9,10 +9,12 @@ definitions and current status are in [`docs/PLAN.md`](docs/PLAN.md).
 record/replay cache, budget), the skill language, interpreter, validator and
 scenario tester, LLM skill induction, and all conditions (A, R, D, RD, B, C,
 E) are implemented and tested offline. First result:
-a hand-written closed-loop skill raises the rule baseline from 87.5 % to
-95.5 % on tier 3 (200 paired seeds, p = 0.005). Skills are validated and
-tested in generated rooms before use, with thresholds calibrated on drafts of
-known quality. The full experiment protocol and its analysis are scripted
+a hand-written closed-loop skill raises the rule baseline from 84.0 % to
+95.5 % on tier 3 (200 paired seeds, p = 0.00012). Guards pursue: a hostile one
+leaves its post, and catching the agent takes a separate turn, so the agent can
+escape by closing a door behind itself. Skills are validated and tested in
+generated rooms before use, with thresholds calibrated on drafts of known
+quality. The full experiment protocol and its analysis are scripted
 (`scripts/run_protocol.sh`, `scripts/analyze.py`) and dry-run offline. Next:
 the live runs — see [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
@@ -20,7 +22,7 @@ the live runs — see [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
 | Path | Contents |
 |---|---|
-| `Dungeon/` | Library (no MARS dependency): `Core/` world and generator, `Entities/`, `Agent/` memory, facts, conditions, navigation, action space, deciders, runners, `Llm/` OpenAI client, cache, budget, `Skills/` skill language, interpreter, hand-written library, `Render/` text views |
+| `Dungeon/` | Library (no MARS dependency): `Core/` world and generator, `Entities/`, `Agent/` memory, facts, conditions, navigation, action space, deciders, runners, `Llm/` OpenAI client, cache, budget, `Skills/` skill language, interpreter, hand-written library (incl. `block_pursuit`), `Render/` text views |
 | `Dungeon.Cli/` | `play`, `render`, `run` and `skills` commands |
 | `Dungeon.Tests/` | xUnit tests, incl. 1 000-seed property tests; no test uses the network |
 | `docs/PLAN.md` | Research plan, specification, timeline, implementation status |

@@ -6,6 +6,11 @@ public enum EpisodeStatus { Running, Succeeded, Failed }
 
 // Mutable episode state. Turn-based: each valid action costs exactly one tick; entities
 // react after the agent's action within the same tick. Invalid actions cost no tick.
+//
+// Guards take their turn after the agent's (PLAN §5.4). A hostile guard either steps one cell
+// towards the agent or, if it already stands next to it, spends its turn catching it — so the agent
+// always gets one action between a guard arriving and being caught. Guards cannot open doors or see
+// through closed ones.
 public sealed class DungeonWorld
 {
     public const int DefaultSightRadius = 3;
@@ -99,6 +104,13 @@ public sealed class DungeonWorld
     public bool IsPassable(Cell c) =>
         Map.IsFloor(c) && DoorAt(c) is not { IsOpen: false } && GuardAt(c) is not { BlocksMovement: true };
 
+    // Guards walk on floor, never through closed doors, and never onto the agent or another guard.
+    public bool IsPassableForGuard(Cell c, Guard self) =>
+        IsOpenForGuard(c, self) && c != AgentPosition;
+
+    private bool IsOpenForGuard(Cell c, Guard self) =>
+        Map.IsFloor(c) && DoorAt(c) is not { IsOpen: false } && !_guards.Any(g => g != self && g.Position == c);
+
     public bool IsVisible(Cell c) => Visible.Contains(c);
 
     public Item? HeldItem(string id) => _items.FirstOrDefault(i => i.Id == id && i.IsHeld);
@@ -166,13 +178,14 @@ public sealed class DungeonWorld
         if (!TryGetInteractableGuard(name, guardId, TalkRange, out var guard, out var invalid))
             return invalid;
 
+        var hostile = guard.State == GuardState.Hostile;
         var calmed = guard.IsPersuadable && OutcomeRng.Chance(guard.Traits.CalmChance);
         if (calmed)
             guard.State = GuardState.Calm;
         EndTick();
         return calmed
             ? new ActionResult(name, ActionStatus.Success, $"{guard} calmed down")
-            : new ActionResult(name, ActionStatus.Failed, $"{guard} is not convinced");
+            : new ActionResult(name, ActionStatus.Failed, hostile ? $"{guard} is hostile and does not listen" : $"{guard} is not convinced");
     }
 
     public ActionResult Give(string itemId, string guardId)
@@ -191,6 +204,7 @@ public sealed class DungeonWorld
             _ => (false, guard.State, 0.0)
         };
 
+        var hostile = guard.State == GuardState.Hostile;
         var success = accepted && guard.IsPersuadable && OutcomeRng.Chance(chance);
         if (success)
         {
@@ -202,7 +216,7 @@ public sealed class DungeonWorld
         EndTick();
         return success
             ? new ActionResult(name, ActionStatus.Success, $"{guard} took {item} and is now {newState.ToString().ToLowerInvariant()}")
-            : new ActionResult(name, ActionStatus.Failed, $"{guard} refused {item}");
+            : new ActionResult(name, ActionStatus.Failed, hostile ? $"{guard} is hostile and does not take {item}" : $"{guard} refused {item}");
     }
 
     public ActionResult Throw(string itemId, Cell target)
@@ -221,7 +235,7 @@ public sealed class DungeonWorld
         var distracted = new List<Guard>();
         foreach (var guard in _guards)
         {
-            if (!guard.IsPersuadable || guard.Position.Chebyshev(target) > ThrowDistractRadius)
+            if (!guard.IsDistractable || guard.Position.Chebyshev(target) > ThrowDistractRadius)
                 continue;
             if (!OutcomeRng.Chance(guard.Traits.ThrowChance))
                 continue;
@@ -235,7 +249,7 @@ public sealed class DungeonWorld
             : new ActionResult(name, ActionStatus.Failed, "nobody reacted");
     }
 
-    // Use an item (or bare hands when itemId is null) on an adjacent door.
+    // Use an item (or bare hands when itemId is null) on an adjacent closed door.
     public ActionResult Use(string? itemId, string targetId)
     {
         var name = $"use({itemId ?? "none"},{targetId})";
@@ -245,7 +259,7 @@ public sealed class DungeonWorld
         if (door is null)
             return Invalid(name, $"no door {targetId}");
         if (door.Position.Manhattan(AgentPosition) != 1)
-            return Invalid(name, $"{door} is not adjacent");
+            return Invalid(name, AgentPosition == door.Position ? $"standing in {door}; step out first" : $"{door} is not adjacent");
         if (door.IsOpen)
             return Invalid(name, $"{door} is already open");
         Item? item = null;
@@ -271,6 +285,28 @@ public sealed class DungeonWorld
             door.IsOpen = true;
         EndTick();
         return new ActionResult(name, opened ? ActionStatus.Success : ActionStatus.Failed, $"{door}: {message}");
+    }
+
+    // Shut an open door next to the agent. A closed door stops guards as well as the agent, and
+    // opening it again works as it did the first time (key, lockpick or pushing).
+    public ActionResult Close(string doorId)
+    {
+        var name = $"close({doorId})";
+        if (Status != EpisodeStatus.Running)
+            return Invalid(name, "episode is over");
+        var door = _doors.FirstOrDefault(d => d.Id == doorId);
+        if (door is null)
+            return Invalid(name, $"no door {doorId}");
+        if (door.Position.Manhattan(AgentPosition) != 1)
+            return Invalid(name, AgentPosition == door.Position ? $"standing in {door}; step out first" : $"{door} is not adjacent");
+        if (!door.IsOpen)
+            return Invalid(name, $"{door} is already closed");
+        if (GuardAt(door.Position) is { } inDoorway)
+            return Invalid(name, $"{inDoorway} is standing in {door}");
+
+        door.IsOpen = false;
+        EndTick();
+        return new ActionResult(name, ActionStatus.Success, $"{door}: closed");
     }
 
     #endregion
@@ -308,8 +344,7 @@ public sealed class DungeonWorld
 
         foreach (var guard in _guards)
         {
-            UpdateGuard(guard);
-            if (guard.State == GuardState.Hostile)
+            if (UpdateGuard(guard))
             {
                 Status = EpisodeStatus.Failed;
                 FailureReason = $"caught by {guard}";
@@ -318,10 +353,15 @@ public sealed class DungeonWorld
         }
     }
 
-    private void UpdateGuard(Guard guard)
+    private bool GuardSees(Guard guard, int radius) =>
+        guard.Position.Chebyshev(AgentPosition) <= radius
+        && Visibility.HasLineOfSight(guard.Position, AgentPosition, IsOpaque);
+
+    // One guard's turn. Returns true if it caught the agent. Every branch does at most one thing:
+    // change its mind, take one step, or catch.
+    private bool UpdateGuard(Guard guard)
     {
-        var inRange = guard.Position.Chebyshev(AgentPosition) <= guard.Traits.DetectionRadius
-            && Visibility.HasLineOfSight(guard.Position, AgentPosition, IsOpaque);
+        var inRange = GuardSees(guard, guard.Traits.DetectionRadius);
 
         switch (guard.State)
         {
@@ -336,15 +376,74 @@ public sealed class DungeonWorld
                 guard.State = GuardState.Alert;
                 guard.Patience = guard.Traits.MaxPatience;
                 break;
+            case GuardState.Idle when !guard.AtPost:
+                // Walking back after a chase; stays put if a closed door now lies in between.
+                if (GuardStep(guard, guard.Post) is { } home && home != AgentPosition)
+                    guard.Position = home;
+                break;
             case GuardState.Alert when !inRange:
                 guard.State = GuardState.Idle;
                 guard.Patience = guard.Traits.MaxPatience;
                 break;
             case GuardState.Alert:
                 if (--guard.Patience <= 0)
+                {
                     guard.State = GuardState.Hostile;
+                    guard.LastSeenAgent = AgentPosition;
+                    guard.LostTicks = 0;
+                }
+                break;
+            case GuardState.Hostile:
+                if (GuardSees(guard, guard.Traits.ChaseSight))
+                {
+                    guard.LastSeenAgent = AgentPosition;
+                    guard.LostTicks = 0;
+                    // Catching is the guard's whole turn: it must already be standing next to the agent.
+                    if (guard.Position.Manhattan(AgentPosition) <= 1)
+                        return true;
+                }
+                else if (++guard.LostTicks >= guard.Traits.GiveUpTicks)
+                {
+                    guard.State = GuardState.Idle;
+                    guard.Patience = guard.Traits.MaxPatience;
+                    guard.LastSeenAgent = null;
+                    break;
+                }
+                if (guard.LastSeenAgent is { } target && GuardStep(guard, target) is { } next && next != AgentPosition)
+                    guard.Position = next;
                 break;
         }
+        return false;
+    }
+
+    // First cell of a shortest guard-walkable path to `target`, or null if there is none (or the
+    // guard is already there). Breadth-first with a fixed neighbour order, so it needs no randomness.
+    private Cell? GuardStep(Guard guard, Cell target)
+    {
+        var start = guard.Position;
+        if (start == target)
+            return null;
+        var first = new Dictionary<Cell, Cell>();
+        var queue = new Queue<Cell>();
+        queue.Enqueue(start);
+        first[start] = start;
+        while (queue.Count > 0)
+        {
+            var c = queue.Dequeue();
+            foreach (var d in Enum.GetValues<Direction>())
+            {
+                var n = c.Step(d);
+                // The target may be the agent's own cell (the path leads up to it); a closed door never is.
+                if (first.ContainsKey(n) || !(n == target ? IsOpenForGuard(n, guard) : IsPassableForGuard(n, guard)))
+                    continue;
+                var step = c == start ? n : first[c];
+                if (n == target)
+                    return step;
+                first[n] = step;
+                queue.Enqueue(n);
+            }
+        }
+        return null;
     }
 
     private void UpdateVisibility()

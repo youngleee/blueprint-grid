@@ -38,6 +38,7 @@ before changing behaviour.
 - `Dungeon.Tests/`: xUnit. `LlmFakes.cs` has the scripted client and HTTP stub.
   `Fixtures/calm_guard_v1|v2|v3|blind.json` are skill drafts with known
   full-episode quality; they calibrate the scenario tester (PLAN §6.4).
+  `GuardTests` has `PursuitTests` and `CloseDoorTests` for the chase rules.
 - `Dungeon.Mars/`: MARS host that **replays** a recorded episode
   (`EpisodeReplay`) into a `RasterLayer` for the PyGame visualizer. It never
   drives an experiment.
@@ -68,9 +69,14 @@ Options and output layout: `docs/TESTING.md` → *Experiment runs*.
   pinned test in `RngTests` and invalidates recorded runs and LLM caches.
 - **Turn-based.** A valid primitive costs exactly one tick; `invalid` actions
   cost none. Entities update after the agent's action in the same tick.
+  Guards take one step per tick at most and catching is a separate turn, so
+  the agent always gets an action between a guard arriving and being caught.
+  Guards cannot open doors; a closed door blocks their movement and sight.
+  A hostile guard gives up after 4 ticks without sight and walks back to its post.
 - **No information leaks.** Anything shown to the agent (and later the LLM)
   must come from `AgentMemory` / `FactSet`, never from `DungeonWorld` entity
-  lists directly. Agent-side code acts through `AgentContext.Do` (primitive)
+  lists directly. Guard positions go stale when the guard moves: the fact
+  becomes "position unknown" only after the remembered cell is seen empty. Agent-side code acts through `AgentContext.Do` (primitive)
   and `AgentContext.Decide` (one decision). `reveal` / `debug` output is for
   humans only. `FactSetTests` checks this over 1 000 seeds.
 - **Helpers plan on beliefs.** `Navigation` uses only known cells and
@@ -88,11 +94,14 @@ Options and output layout: `docs/TESTING.md` → *Experiment runs*.
   through `ActionSpace.Invoke`, so a skill can only do what the agent can do.
 - **Changing `handwritten.json` changes results.** It is the D/RD reference;
   rerun R vs RD and update the table in `docs/PLAN.md` §9.1 in the same commit.
+  Current tier-3 numbers (200 seeds): R 168/200, RD 191/200; v1 195/200,
+  v2 171/200; tier 4: R 121/200, RD 138/200.
 - **Admission thresholds are calibrated, not chosen.** `ScenarioTestOptions`
   defaults (20 rooms, ≥ 16 passes, 0 lost episodes) come from the fixture
   calibration in PLAN §6.4; `ScenarioTesterTests` pins the counts. Changing
   the tester, the room generator or the defaults means re-running that
-  calibration and updating §6.4.
+  calibration and updating §6.4. Chase skills use pursuit rooms instead of
+  ordinary obstacle rooms (`ScenarioTester.IsEscape`).
 - **Traces must be complete.** `EpisodeReplay` re-executes an episode from
   its trace alone. Anything that affects an episode must be recoverable from
   `run.json`, the traces and `induction.jsonl`; a change that breaks
@@ -121,7 +130,7 @@ Options and output layout: `docs/TESTING.md` → *Experiment runs*.
   the `DungeonWorld` copy constructor and covered by a clone test.
 - **Solvable by construction.** Obstacles sit on chokepoints in chain order;
   each required item is reachable before its obstacle. Keep the property tests
-  in `ScenarioGeneratorTests` green over 1 000 seeds.
+  in `ScenarioGeneratorTests` green over 1 000 seeds, for tiers 1–4.
 - The LLM only proposes; code validates and executes. Generated code is never
   executed directly.
 

@@ -175,5 +175,44 @@
         ]
       }
     ]
+  },
+  {
+    "name": "block_pursuit",
+    "description": "When a hostile guard is chasing you and an open door stands between you, shut it; a closed door blocks guard movement and sight",
+    "params": [
+      {
+        "name": "g",
+        "type": "guard"
+      },
+      {
+        "name": "d",
+        "type": "door"
+      }
+    ],
+    "pre": [
+      "known(g)",
+      "known(d)",
+      "state(g) == hostile",
+      "state(d) == open",
+      "adjacent(d)"
+    ],
+    "effect": [
+      "state(d) == closed",
+      "not pursued()"
+    ],
+    "body": [
+      {
+        "until": "state(d) == closed",
+        "max": 2,
+        "do": [
+          {
+            "call": "close",
+            "args": [
+              "d"
+            ]
+          }
+        ]
+      }
+    ]
   }
 ]

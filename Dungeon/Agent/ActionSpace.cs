@@ -172,6 +172,9 @@ public static class StandardActions
         yield return Prim("use", [new("item", ParamType.ItemOrNone), new("door", ParamType.Door)],
             "Use a held item on an orthogonally adjacent door, or 'none' to push it. Keys open their own door; lockpicks and pushing may fail.",
             (w, a) => w.Use(a[0] == "none" ? null : a[0], a[1]));
+        yield return Prim("close", [new("door", ParamType.Door)],
+            "Close an open, orthogonally adjacent door. Closed doors block guards too: a shut door stops a pursuit and blocks the guard's sight. You cannot close a door with a guard standing in it.",
+            (w, a) => w.Close(a[0]));
     }
 
     public static IEnumerable<AgentAction> Helpers()
@@ -179,7 +182,7 @@ public static class StandardActions
         yield return new AgentAction("go_to", ActionKind.Helper,
             [new("target", ParamType.Target), new("distance", ParamType.Int, Optional: true)],
             "Walk over known cells to a seen entity or 'exit'. Stops next to doors and guards, on items and the exit, " +
-            "or earlier if something new comes into sight, a move fails, or a guard becomes alert.",
+            "or earlier if something new comes into sight, a move fails, or a guard becomes alert or hostile.",
             (ctx, _, a) => ActionOutcome.From(Navigation.GoTo(ctx, a[0], a.Count > 1 ? int.Parse(a[1]) : null)));
         yield return new AgentAction("explore", ActionKind.Helper, [],
             "Walk toward the nearest unexplored area until something new comes into sight.",

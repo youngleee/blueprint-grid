@@ -225,9 +225,15 @@ public static class Navigation
         if (!exitKnown && ctx.Memory.ExitPosition is not null)
             return $"spotted exit at {ctx.Memory.ExitPosition}";
         foreach (var (id, state) in VisibleGuardStates(ctx))
+        {
             if (state == GuardState.Alert && guardStates.GetValueOrDefault(id) != GuardState.Alert)
                 return $"{id} became alert";
-        return null;
+            if (state == GuardState.Hostile && guardStates.GetValueOrDefault(id) != GuardState.Hostile)
+                return $"{id} turned hostile and is chasing you";
+        }
+        var near = ctx.World.Guards.FirstOrDefault(g => ctx.World.IsVisible(g.Position)
+            && g.Position.Manhattan(ctx.Position) <= 1 && g.BlocksMovement);
+        return near is not null ? $"{near} is next to you" : null;
     }
 
     private static Dictionary<string, GuardState> VisibleGuardStates(AgentContext ctx) =>

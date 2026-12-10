@@ -1,5 +1,5 @@
 using Dungeon.Core;
-using Dungeon.Entities;
+using Dungeon.Agent;using Dungeon.Entities;
 
 namespace Dungeon.Tests;
 
@@ -43,15 +43,19 @@ public class GuardTests
     }
 
     [Fact]
-    public void Ignored_alert_guard_turns_hostile_and_fails_episode()
+    public void Ignored_alert_guard_turns_hostile_and_then_catches_on_its_turn()
     {
         var world = WorldWith(TestMaps.Traits(patience: 3));
         world.Move(Direction.E); // alert, patience 3
         world.Wait();            // 2
         world.Wait();            // 1
         Assert.Equal(EpisodeStatus.Running, world.Status);
-        world.Wait();            // 0 → hostile
+        world.Wait();            // 0 → hostile; chasing, not caught yet
         Assert.Equal(GuardState.Hostile, G(world).State);
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+        world.Wait();            // chase step
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+        world.Wait();            // the catch is the guard's own turn
         Assert.Equal(EpisodeStatus.Failed, world.Status);
         Assert.Contains("guard_1", world.FailureReason);
     }
@@ -205,5 +209,172 @@ public class GuardTests
         world.Give("coin_1", "guard_1");
         Assert.Equal(ActionStatus.Failed, world.Talk("guard_1").Status);
         Assert.Equal(GuardState.Bribed, G(world).State);
+    }
+}
+
+public class PursuitTests
+{
+    private static readonly DungeonMap Map = TestMaps.Corridor;
+    private static Guard G(DungeonWorld w) => w.Guards.Single();
+
+    private static DungeonWorld Chase(int patience = 3, int giveUp = 4, int toss = 0, params Item[] items) =>
+        TestMaps.World(Map,
+            guards: [new Guard("guard_1", new Cell(4, 1), TestMaps.Traits(patience: patience, toss: toss) with { GiveUpTicks = giveUp })],
+            items: items);
+
+    [Fact]
+    public void Hostile_guard_does_not_catch_on_the_turn_it_turns_hostile()
+    {
+        var world = Chase(patience: 1);
+        world.Move(Direction.E);
+        Assert.Equal(GuardState.Alert, G(world).State);
+        world.Wait();
+        Assert.Equal(GuardState.Hostile, G(world).State);
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+    }
+
+    [Fact]
+    public void Hostile_guard_steps_one_cell_per_turn_and_catches_on_a_separate_turn()
+    {
+        var world = Chase(patience: 1);
+        world.Move(Direction.E);
+        world.Wait(); // hostile at (4,1)
+        var before = G(world).Position;
+        world.Wait(); // step west to (3,1); not adjacent yet
+        Assert.Equal(new Cell(before.X - 1, before.Y), G(world).Position);
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+        world.Wait(); // now next to the agent: catching is its whole turn
+        Assert.Equal(EpisodeStatus.Failed, world.Status);
+        Assert.Equal("caught by guard_1", world.FailureReason);
+    }
+
+    [Fact]
+    public void Moving_away_from_a_hostile_guard_can_save_the_agent()
+    {
+        var world = Chase(patience: 1);
+        world.Move(Direction.E);
+        world.Wait(); // hostile
+        world.Move(Direction.W); // back to start; guard steps to (3,1)
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+        Assert.Equal(new Cell(3, 1), G(world).Position);
+    }
+
+    [Fact]
+    public void Throwing_food_distracts_a_hostile_guard()
+    {
+        var world = Chase(patience: 1, toss: 1,
+            items: [new Item("food_1", ItemType.Food, new Cell(1, 1))]);
+        world.PickUp();
+        world.Move(Direction.E);
+        world.Wait(); // hostile
+        var result = world.Throw("food_1", new Cell(3, 1));
+        Assert.Equal(ActionStatus.Success, result.Status);
+        Assert.Equal(GuardState.Distracted, G(world).State);
+    }
+
+    [Fact]
+    public void Guard_returns_to_its_post_after_giving_up()
+    {
+        var world = Chase(patience: 1, giveUp: 1);
+        var guard = G(world);
+        guard.Position = new Cell(6, 1); // away from its post after a chase, and it lost the agent
+        guard.State = GuardState.Idle;
+        world.Wait();
+        Assert.Equal(new Cell(5, 1), guard.Position);
+        world.Wait();
+        Assert.True(guard.AtPost);
+    }
+}
+
+public class CloseDoorTests
+{
+    private static readonly DungeonMap Map = TestMaps.Corridor;
+    private static Door Jammed(Cell at) => new("door_1", at, DoorKind.Jammed, 0, 1.0);
+
+    // Open door at (4,1), guard post (7,1). The agent can shut the door from (3,1) while the
+    // guard is still on the far side.
+    private static DungeonWorld PursuitAtDoor(int giveUp = 4) => TestMaps.World(Map,
+        doors: [new Door("door_1", new Cell(4, 1), DoorKind.Jammed, 0, 1.0, isOpen: true)],
+        guards: [new Guard("guard_1", new Cell(8, 1), TestMaps.Traits(patience: 1) with { GiveUpTicks = giveUp })]);
+
+    [Fact]
+    public void Close_shuts_an_open_door_and_reopen_works()
+    {
+        var door = Jammed(new Cell(2, 1));
+        var world = TestMaps.World(Map, doors: [door]);
+        Assert.Equal(ActionStatus.Success, world.Use(null, "door_1").Status);
+        Assert.True(world.Doors.Single().IsOpen);
+        var closed = world.Close("door_1");
+        Assert.Equal(ActionStatus.Success, closed.Status);
+        Assert.False(world.Doors.Single().IsOpen);
+        Assert.Equal(ActionStatus.Failed, world.Move(Direction.E).Status);
+        Assert.Equal(ActionStatus.Success, world.Use(null, "door_1").Status);
+        Assert.True(world.Doors.Single().IsOpen);
+    }
+
+    [Fact]
+    public void Close_is_invalid_without_a_tick_when_far_or_already_shut()
+    {
+        var far = TestMaps.World(Map, doors: [Jammed(new Cell(4, 1))]);
+        Assert.Equal(ActionStatus.Invalid, far.Close("door_1").Status);
+        Assert.Equal(0, far.Tick);
+
+        var near = TestMaps.World(Map, doors: [Jammed(new Cell(2, 1))]);
+        near.Use(null, "door_1"); // open
+        near.Close("door_1");     // shut
+        var tick = near.Tick;
+        Assert.Equal(ActionStatus.Invalid, near.Close("door_1").Status);
+        Assert.Equal(tick, near.Tick);
+    }
+
+    [Fact]
+    public void Guard_cannot_pass_a_door_the_agent_closes_behind_it()
+    {
+        var world = PursuitAtDoor();
+        var guard = world.Guards.Single();
+        world.Move(Direction.E); // (2,1)
+        world.Move(Direction.E); // (3,1)
+        guard.State = GuardState.Hostile;
+        guard.Position = new Cell(6, 1); // in sight through the open door
+        Assert.Equal(ActionStatus.Success, world.Close("door_1").Status);
+        Assert.False(world.Doors.Single().IsOpen);
+        world.Move(Direction.W); // (2,1)
+        Assert.Equal(new Cell(6, 1), guard.Position);
+        Assert.Equal(EpisodeStatus.Running, world.Status);
+    }
+
+    [Fact]
+    public void Closed_door_blocks_guard_sight_and_pursuit_facts()
+    {
+        var world = PursuitAtDoor(giveUp: 2);
+        var guard = world.Guards.Single();
+        world.Move(Direction.E); // (2,1)
+        world.Move(Direction.E); // (3,1)
+        guard.State = GuardState.Hostile;
+        guard.Position = new Cell(6, 1); // the agent sees the pursuer through the open door
+        var ctx = new AgentContext(world);
+        Assert.True(FactSet.From(ctx).GuardPursuing);
+        ctx.Do(w => w.Close("door_1"));
+        Assert.False(FactSet.From(ctx).GuardPursuing);
+        // Out of sight does not erase what was seen: the last-known cell and state stay. The world's
+        // give-up is invisible to the agent until it looks again.
+        Assert.Contains("guard_1 guard at (6,1), hostile", FactSet.From(ctx).ToText());
+        ctx.Do(w => w.Wait());
+        Assert.Equal(GuardState.Idle, guard.State);
+        Assert.Contains("guard_1 guard at (6,1), hostile", FactSet.From(ctx).ToText());
+    }
+
+    [Fact]
+    public void Closed_door_is_remembered_as_closed()
+    {
+        var world = PursuitAtDoor();
+        world.Move(Direction.E);
+        world.Move(Direction.E); // (3,1), next to the open door
+        var ctx = new AgentContext(world);
+        ctx.Do(w => w.Close("door_1"));
+        world.Move(Direction.W);
+        var memory = new AgentContext(world).Memory.Get("door_1");
+        Assert.NotNull(memory);
+        Assert.Equal("closed", memory!.State);
     }
 }

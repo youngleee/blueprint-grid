@@ -154,7 +154,7 @@ public sealed class InductionPolicy
     // Guards in sight that block, closed doors the agent knows of; nearest first.
     private static IEnumerable<EntitySighting> Obstacles(FactSet f) =>
         f.Entities
-            .Where(e => e.Sighting.Kind == EntityKind.Guard && e.InSight && e.Sighting.State is "idle" or "alert"
+            .Where(e => e.Sighting.Kind == EntityKind.Guard && e.InSight && e.Sighting.State is "idle" or "alert" or "hostile"
                         || e.Sighting is { Kind: EntityKind.Door, State: "closed" })
             .OrderBy(e => e.Distance)
             .Select(e => e.Sighting);
@@ -167,8 +167,21 @@ public sealed class InductionPolicy
     {
         if (Form == SkillForm.Macro)
             return s.Params.Count == 0 && Mentions(s, o.Id) && SkillActions.PreHolds(s, facts, []);
-        var kind = o.Kind == EntityKind.Door ? ParamType.Door : ParamType.Guard;
-        return s.Params.Count == 1 && s.Params[0].Type == kind && SkillActions.PreHolds(s, facts, [o.Id]);
+        // A guard skill may also take a door (e.g. close one behind you); bind the door to any known one.
+        var guardSkill = s.Params.Count >= 1 && s.Params[0].Type == ParamType.Guard
+            && o.Kind == EntityKind.Guard && SkillActions.PreHolds(s, facts, [o.Id, .. RestArgs(s, facts)]);
+        var doorSkill = s.Params.Count >= 1 && s.Params[0].Type == ParamType.Door
+            && o.Kind == EntityKind.Door && SkillActions.PreHolds(s, facts, [o.Id, .. RestArgs(s, facts)]);
+        return guardSkill || doorSkill;
+
+        static string[] RestArgs(Skill s, FactSet facts) =>
+            s.Params.Skip(1).Select(p => p.Type switch
+            {
+                ParamType.Door => facts.Entities.FirstOrDefault(e => e.Sighting.Kind == EntityKind.Door)?.Sighting.Id ?? "door_1",
+                ParamType.Int => "1",
+                ParamType.Direction => "N",
+                _ => "none"
+            }).ToArray();
     });
 
     private static bool Mentions(Skill s, string id) =>

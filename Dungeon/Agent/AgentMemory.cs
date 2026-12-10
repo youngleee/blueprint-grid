@@ -67,6 +67,12 @@ public sealed class AgentMemory
                 Record(ItemSighting(item, item.Position, "on_floor", world.Tick));
         }
 
+        // Guards move. One remembered on a cell that is in sight now, but not standing there and not
+        // in sight anywhere else, has walked off: the agent keeps what it knew except where it is.
+        foreach (var s in _sightings.Values.Where(s => s.Kind == EntityKind.Guard && s.Position is { } p
+                     && s.LastSeenTick != world.Tick && world.IsVisible(p)).ToList())
+            _sightings[s.Id] = s with { Position = null };
+
         // Forget items that are gone: given away (only the agent can do that), or remembered
         // on a cell that is visible now and no longer holds them.
         var forget = _sightings.Values.Where(s => s.Kind == EntityKind.Item && ItemIsGone(world, s)).Select(s => s.Id).ToList();

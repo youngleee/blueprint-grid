@@ -81,6 +81,6 @@ public class SkillJsonTests
     [Fact]
     public void Handwritten_library_loads()
     {
-        Assert.Equal(["calm_guard", "open_door"], HandwrittenSkills.Load().Select(s => s.Name));
+        Assert.Equal(["calm_guard", "open_door", "block_pursuit"], HandwrittenSkills.Load().Select(s => s.Name));
     }
 }

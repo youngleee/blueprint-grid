@@ -63,12 +63,34 @@ public sealed class RuleBasedDecider : IDecider
 
         var inSight = f.Entities.Where(e => e.InSight).ToList();
 
+        // Emergency first: a guard next to the agent, or a hostile one anywhere in sight, will catch
+        // it next turn unless this decision stops it. Newly learned escape skills go here.
+        var threat = f.Entities.FirstOrDefault(e => e.Sighting.Kind == EntityKind.Guard
+            && ((e.Adjacent && e.InSight) || (e.InSight && e.Sighting.State is "hostile")));
+        if (threat is not null)
+        {
+            var t = threat.Sighting.Id;
+            // Escape skills take (guard, door): pick any known door for which the skill is usable.
+            foreach (var escape in space.Actions.Where(a => a.Kind == ActionKind.Skill
+                         && a.Params.Count == 2 && a.Params[0].Type == ParamType.Guard
+                         && a.Params[1].Type == ParamType.Door && a.Applies is not null))
+                foreach (var knownDoor in f.Entities.Where(e => e.Sighting.Kind == EntityKind.Door))
+                    if (escape.Applies!(f, [t, knownDoor.Sighting.Id]))
+                        return D(escape.Name, "shut the guard out", t, knownDoor.Sighting.Id);
+            var guardOnly = space.Actions.FirstOrDefault(a => a.Kind == ActionKind.Skill
+                && a.Params.Count == 1 && a.Params[0].Type == ParamType.Guard
+                && a.Name is "escape_guard" or "close_door_on_guard");
+            if (guardOnly is not null)
+                return D(guardOnly.Name, "guard is a threat", t);
+        }
         var guard = inSight.FirstOrDefault(e => e.Sighting.Kind == EntityKind.Guard && e.Sighting.State is "alert" or "idle");
         if (guard is not null)
         {
             var g = guard.Sighting.Id;
             if (calmSkill)
                 return D("calm_guard", "handle guard with skill", g);
+            if (guard.Adjacent)
+                return D("talk", "calm the guard next to me", g);
             var food = f.Inventory.FirstOrDefault(i => i.Subtype == "food");
             var coin = f.Inventory.FirstOrDefault(i => i.Subtype == "coin");
             if ((coin ?? food) is { } gift)

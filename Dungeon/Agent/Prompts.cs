@@ -14,8 +14,8 @@ public static class Prompts
         var sb = new StringBuilder();
         sb.AppendLine("You control an agent in a grid dungeon. Goal: reach the exit cell.");
         sb.AppendLine("You only know what the agent has seen. Coordinates are (x,y); x grows east, y grows south.");
-        sb.AppendLine("Guards block corridors. A guard that notices you becomes alert; if it stays alert near you too long it turns hostile and you lose.");
-        sb.AppendLine("Calm, bribed or distracted guards let you pass. Closed doors block movement and sight.");
+        sb.AppendLine("Guards block corridors. A guard that notices you becomes alert; if it stays alert near you too long it turns hostile and chases you. It catches you (and you lose) only on its own turn while standing next to you, so you always get one action to react. Calm, bribed or distracted guards let you pass.");
+        sb.AppendLine("Closed doors block movement and sight for you and for guards. You can close an open door again to shut a pursuing guard behind it; a guard that cannot see you for a few ticks gives up and walks back to its post.");
         sb.AppendLine("Outcomes of talk, give, throw, lockpicks and pushing doors are uncertain. Failed attempts cost time.");
         sb.AppendLine("You have a limited number of decisions. Each action below is one decision.");
         sb.AppendLine();

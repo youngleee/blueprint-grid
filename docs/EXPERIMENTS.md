@@ -15,7 +15,7 @@ cp .env.example .env             # then set OPENAI_API_KEY=... in .env
 scripts/run_protocol.sh check    # build, all tests, skill admission, key present
 ```
 
-`check` must print `Passed!`, two `accepted` skills and `OPENAI_API_KEY found`. Before pulling
+`check` must print `Passed!`, three `accepted` skills and `OPENAI_API_KEY found`. Before pulling
 a new version onto the experiment machine, check that the commit's CI run on GitHub is green.
 
 The key is an **OpenAI API key** from platform.openai.com (API billing is separate from a ChatGPT

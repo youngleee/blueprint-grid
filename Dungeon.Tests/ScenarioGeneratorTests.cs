@@ -7,13 +7,14 @@ public class ScenarioGeneratorTests
 {
     private static readonly int[] Seeds = Enumerable.Range(1, 1000).ToArray();
 
-    public static TheoryData<string> Tiers => new() { "tier1", "tier2", "tier3" };
+    public static TheoryData<string> Tiers => new() { "tier1", "tier2", "tier3", "tier4" };
 
     private static ScenarioOptions Tier(string name) => name switch
     {
         "tier1" => ScenarioOptions.Tier1,
         "tier2" => ScenarioOptions.Tier2,
-        _ => ScenarioOptions.Tier3
+        "tier3" => ScenarioOptions.Tier3,
+        _ => ScenarioOptions.Tier4
     };
 
     [Theory]

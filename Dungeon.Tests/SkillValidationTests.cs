@@ -160,7 +160,7 @@ public class ScenarioTesterTests
     [Fact]
     public void Accepts_both_good_calm_guard_drafts_and_rejects_the_weak_one()
     {
-        // Full-episode RD success on 200 tier-3 seeds: v1 97.5 %, v3 95.5 %, v2 85.5 % (R: 87.5 %).
+        // Full-episode RD success on 200 tier-3 seeds is re-measured for the pursuit rules (PLAN §9.1).
         Assert.True(ScenarioTester.Test(SkillFixtures.CalmGuard("calm_guard_v1"), StandardActions.Create()).Accepted);
         Assert.True(ScenarioTester.Test(SkillFixtures.CalmGuard("calm_guard_v3"), StandardActions.Create()).Accepted);
         var weak = ScenarioTester.Test(SkillFixtures.CalmGuard("calm_guard_v2"), StandardActions.Create());
@@ -177,7 +177,9 @@ public class ScenarioTesterTests
             .Count(b => ScenarioTester.Test(SkillFixtures.CalmGuard(name), StandardActions.Create(),
                 new ScenarioTestOptions(SeedBase: 5_000_000 + b * 1000)).Accepted);
         Assert.Equal(39, Accepted("calm_guard_v1"));
-        Assert.Equal(37, Accepted("calm_guard_v3"));
+        // Pursuit replaced "caught on the turn it turns hostile" with a chase, so v3 now survives
+        // every block; the weak draft is still rejected in 36/40.
+        Assert.Equal(40, Accepted("calm_guard_v3"));
         Assert.Equal(4, Accepted("calm_guard_v2"));
     }
 

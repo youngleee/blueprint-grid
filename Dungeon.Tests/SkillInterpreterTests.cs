@@ -388,7 +388,7 @@ public class SkillConditionTests
     {
         var (result, trace) = await EpisodeRunner.RunAsync(new EpisodeConfig(1, ScenarioOptions.Tier3, "tier3", 40),
             "RD", new RuleBasedDecider(), ExperimentRunner.InitialSpace("RD"));
-        Assert.Equal(2, result.LibrarySize);
+        Assert.Equal(3, result.LibrarySize);
         Assert.True(result.SkillInvocations > 0);
         var skillStep = trace.First(t => t.Kind == "skill");
         Assert.NotNull(skillStep.SkillSteps);

@@ -21,6 +21,10 @@ public sealed record ScenarioOptions(
     public static ScenarioOptions Tier1 => new(Guards: 1, LockedDoors: 0, JammedDoors: 0);
     public static ScenarioOptions Tier2 => new(Guards: 0, LockedDoors: 1, JammedDoors: 1);
     public static ScenarioOptions Tier3 => new(Guards: 1, LockedDoors: 1, JammedDoors: 1);
+
+    // Tier 4 adds a second guard, so the agent can be chased while an obstacle is still in front
+    // of it. Closing a door behind itself or distracting the pursuer becomes useful.
+    public static ScenarioOptions Tier4 => new(Guards: 2, LockedDoors: 1, JammedDoors: 1, ExtraItems: 2);
 }
 
 // Places obstacles on chokepoints between start and exit, and the items needed for them

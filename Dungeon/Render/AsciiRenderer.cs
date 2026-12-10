@@ -10,7 +10,7 @@ public static class AsciiRenderer
 {
     public const string Legend =
         "@ agent  X exit  # wall  . visible floor  , remembered floor  (blank) unknown\n" +
-        "G guard (g = calm/bribed/distracted)  L locked door  J jammed door  / open door\n" +
+        "G guard (g = calm/bribed/distracted; H = hostile/chasing)  L locked door  J jammed door  / open door\n" +
         "k key  p lockpick  f food  c coin  t tool";
 
     // Crops to the bounding box of known floor (plus a 1-cell wall margin) so output stays small.
@@ -54,7 +54,7 @@ public static class AsciiRenderer
         if (visible)
         {
             if (world.GuardAt(c) is { } guard)
-                return guard.BlocksMovement ? 'G' : 'g';
+                return guard.State == GuardState.Hostile ? 'H' : guard.BlocksMovement ? 'G' : 'g';
             if (world.DoorAt(c) is { } door)
                 return door.IsOpen ? '/' : door.Kind == DoorKind.Locked ? 'L' : 'J';
             if (world.Items.FirstOrDefault(i => i.Position == c) is { } item)

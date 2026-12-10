@@ -73,7 +73,8 @@ public static class ExperimentRunner
         "tier1" or "1" => ScenarioOptions.Tier1,
         "tier2" or "2" => ScenarioOptions.Tier2,
         "tier3" or "3" => ScenarioOptions.Tier3,
-        _ => throw new ArgumentException($"unknown tier '{tier}' (use 1, 2 or 3)")
+        "tier4" or "4" => ScenarioOptions.Tier4,
+        _ => throw new ArgumentException($"unknown tier '{tier}' (use 1, 2, 3 or 4)")
     };
 
     public static async Task<ExperimentSummary> RunAsync(ExperimentConfig config, IDecider decider,

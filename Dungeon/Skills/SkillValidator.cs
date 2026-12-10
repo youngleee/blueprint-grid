@@ -168,13 +168,16 @@ public static partial class SkillValidator
 
     // Progress facts: what the dungeon actually rewards. Anything an agent gets for free (a guard
     // becoming alert, being at some distance) is not an achievement and cannot pass as one.
-    private static readonly HashSet<string> ProgressStates = ["calm", "bribed", "distracted", "open"];
+    // Closing a door behind you is progress when it breaks a chase; the scenario test is what
+    // decides whether the skill really gets the agent out of trouble.
+    private static readonly HashSet<string> ProgressStates = ["calm", "bribed", "distracted", "open", "closed"];
 
     public static bool ClaimsProgress(Condition c) => c switch
     {
         And a => a.Parts.Any(ClaimsProgress),
         Or x => x.Parts.Count > 0 && x.Parts.All(ClaimsProgress),
         Predicate { Name: "at_exit" } => true,
+        Not { Inner: Predicate { Name: "guard_adjacent" or "pursued" } } => true,
         Predicate { Name: "has" or "has_key", Op: null } => true,
         Predicate { Name: "count", Op: CompareOp.Ge or CompareOp.Gt } => true,
         Predicate { Name: "state", Op: CompareOp.Eq or CompareOp.In } p => p.Values.All(ProgressStates.Contains),

@@ -40,17 +40,20 @@ dotnet run --project Dungeon.Cli -- skills --test [--file FILE] [--macro]
 printf 'state\nw\nw\nuse none door_1\n' | dotnet run --project Dungeon.Cli -- play --seed 1 --tier 3
 ```
 
-Tiers: `1` one guard · `2` locked + jammed door · `3` all three.
+Tiers: `1` one guard · `2` locked + jammed door · `3` all three · `4` two
+guards + both doors (pursuit).
 In `play`, type `help` for the action list (generated from the action space,
 so it is exactly what the LLM is offered). Every action goes through the same
 validation as the LLM's choices. Command groups:
 
 - **Primitives** (`move`, `wait`, `look`, `pick_up`, `talk`, `give`, `throw`,
-  `use`): one tick each, none if `invalid`.
+  `use`, `close`): one tick each, none if `invalid`. `close` shuts an open
+  door; a closed door blocks guards as well as the agent.
 - **Helpers** (`go_to <id|exit> [distance]` — `goto` also works —, `explore`,
   `retreat <id> <distance>`): several ticks; `go_to` and `explore` stop early
   when something new comes into sight, a move fails, or a guard turns alert.
-- **Skills** (only with `--skills`): `calm_guard <guard>`, `open_door <door>`.
+- **Skills** (only with `--skills`): `calm_guard <guard>`, `open_door <door>`,
+  `block_pursuit <guard> <door>`.
   One decision; the output lists every step the skill took. A false
   precondition is `invalid` with the condition named; a missed effect is
   `failed` with the condition named.
@@ -77,7 +80,10 @@ Use `render` first to find the entity ids and positions for a seed.
 | 5 | Key opens locked door | pick up key, go next to its door, `use key_N door_M` | `success`, door `/` |
 | 6 | Wrong key | `use <other key> <door>` | `failed`, tick +1 |
 | 7 | Jammed door | `use none <jammed door>` repeatedly | sometimes `failed`, eventually `success` |
-| 8 | Guard patience | step within 2 of a guard, `wait` | `alert`, then `hostile`, episode failed |
+| 8 | Guard patience | step within 2 of a guard, `wait` | `alert`, then `hostile` and chasing; the catch comes on a later guard turn, not immediately |
+| 8a | Pursuit | let a guard turn hostile, then step away each turn | guard moves one cell per tick towards your last seen position; it catches only on its own turn while adjacent |
+| 8b | Close a door | open a door, stand next to it, `close door_N` | `success`, door `L`/`J`, you cannot walk through; `use` opens it again |
+| 8c | Block a pursuer | with a hostile guard behind an open door, `close` it | guard stops at the door, loses sight, gives up after 4 ticks and walks back to its post; `pursued()` becomes false |
 | 9 | Retreat resets guard | get it alert, step out of range, `debug` | `idle`, patience full |
 | 10 | Food distracts | `give food_N guard_1` adjacent | `distracted`, you can pass; later `alert` again |
 | 11 | Throw from distance | from 2–3 cells, `throw food_N x y` within 4 of the guard | `distracted` without adjacency |
@@ -93,11 +99,11 @@ Use `render` first to find the entity ids and positions for a seed.
 | 21 | Conditions | `check has(key) and state(door_2) == closed`, `check state(guard_1)` | `true`/`false`; second is an error (needs a comparison) |
 | 22 | Unseen ids are rejected | `talk guard_1` before seeing the guard | `invalid: unknown guard 'guard_1' (known: none)` — same as for a made-up id |
 | 23 | Retreat resets a guard | get a guard `alert`, `retreat guard_1 3`, `debug` | guard `idle`, patience full |
-| 24 | Skills are actions | `play --skills handwritten`, `actions` | lists `calm_guard(g)` and `open_door(d)` |
+| 24 | Skills are actions | `play --skills handwritten`, `actions` | lists `calm_guard(g)`, `open_door(d)` and `block_pursuit(g, d)` |
 | 25 | Skill precondition | `play --seed 1 --tier 3 --skills handwritten`: `open_door door_1` at the start; later `open_door` on a door you have opened; on a locked door without key or lockpick | `invalid: unknown door 'door_1'` (not seen yet); `precondition not met: state(d) == closed`; `precondition not met: type(d) == jammed or has_key(d) or has(lockpick)` |
 | 26 | calm_guard adapts | `play --tier 1 --skills handwritten` for seeds 3, 5, 8: `explore` until the guard is spotted, `calm_guard guard_1` | `success`; the step list differs per seed (e.g. one `talk`, or `go_to` then `talk`) |
 | 27 | open_door picks the tool | `play --seed 1 --tier 2 --skills handwritten`: `goto key_1`, `pick_up`, `explore` until `door_1` (jammed) is spotted, `open_door door_1`, `explore` until `door_2` (locked), `open_door door_2` | steps show `use(none,door_1)` and `use(key_1,door_2)` |
-| 28 | Library passes admission | `skills --test` | both skills `accepted`, ≥ 16/20 rooms, no lost episode |
+| 28 | Library passes admission | `skills --test` | all three skills `accepted`, ≥ 16/20 rooms, no lost episode; `block_pursuit` is tested in pursuit rooms |
 | 29 | Weak draft is rejected | `skills --test --file Dungeon.Tests/Fixtures/calm_guard_v2.json` | `calm_guard: rejected … episode lost in 2`; 20 room lines with setup → outcome |
 | 30 | Macro is rejected | `skills --test --file Dungeon.Tests/Fixtures/calm_guard_blind.json` | validator: `a fixed sequence of calls is a macro, not a skill` |
 
@@ -113,7 +119,7 @@ dotnet run --project Dungeon.Cli -- run --condition A|R [options]
 | Option | Default | Meaning |
 |---|---|---|
 | `--condition` | required | `A` LLM, primitives + helpers · `R` rules, no LLM · `D` LLM + hand-written skills · `RD` rules + hand-written skills · `B` LLM + induction, library reset per episode · `C` LLM + induction, persistent library · `E` as C with macros only |
-| `--tier` | `3` | `1`, `2`, `3` |
+| `--tier` | `3` | `1`, `2`, `3`, `4` (two guards + both doors) |
 | `--seeds` | `1-20` | `1-20`, `1,4,9`, `5` |
 | `--max-decisions` | `40` | decision budget D_max per episode |
 | `--llm` | `record` | `record` (cache, call on miss) · `replay` (cache only, offline) · `live` (always call) |
@@ -142,8 +148,9 @@ Output directory:
 
 | # | Case | Command | Expected |
 |---|---|---|---|
-| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200` | 175/200; failures are `caught by guard_1` or `decision_budget` |
+| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200` | 168/200; failures are mostly `decision_budget` (pursuit), a few `caught by guard_1` |
 | R1b | Skills help the rules | `run --condition RD --tier 3 --seeds 1-200` | 191/200, fewer decisions than R; `skill_invocations` > 0 in `metrics.csv` |
+| R1e | Pursuit tier | `run --condition R --tier 4 --seeds 1-200`, then RD | R 121/200, RD 138/200 |
 | R1d | Compare skill drafts | `run --condition RD --tier 3 --seeds 1-200 --skills Dungeon.Tests/Fixtures/calm_guard_v1.json` (then v2) | v1 195/200, v2 171/200 (built-in v3: 191/200) |
 | R1c | Skill steps in traces | open any `traces/seed_N.jsonl` from R1b | skill lines have `"kind":"skill"` and a `skill_steps` list |
 | R2 | Offline LLM pipeline | `run --condition A --provider stub --tier 3 --seeds 1-5` | runs, writes outputs; low success is expected (the stub only explores) |

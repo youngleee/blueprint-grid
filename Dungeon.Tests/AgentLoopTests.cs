@@ -128,7 +128,7 @@ public class EpisodeRunnerTests
         Assert.Equal("exit", r.EndReason);
         Assert.Equal(trace.Count, r.Decisions);
         Assert.Equal(0, r.LlmCalls);
-        Assert.Equal(11, r.ActionSetSize);
+        Assert.Equal(12, r.ActionSetSize);
     }
 
     [Fact]
@@ -158,9 +158,10 @@ public class EpisodeRunnerTests
     }
 
     [Fact]
-    public async Task Hostile_guard_ends_episode_with_reason()
+    public async Task Guard_chases_and_catches_after_its_patience_runs_out()
     {
-        // Waiting next to an alert guard until its patience runs out.
+        // Waiting next to an alert guard until its patience runs out. The guard then needs one
+        // turn to catch, so the episode does not end on the turn it turns hostile.
         var guard = new Guard("guard_1", new Cell(3, 1), TestMaps.Traits(patience: 3));
         var ctx = new AgentContext(TestMaps.World(TestMaps.Corridor, guards: [guard]));
         var space = StandardActions.Create();
@@ -173,8 +174,10 @@ public class EpisodeRunnerTests
         }
         Assert.Equal(EpisodeStatus.Failed, ctx.World.Status);
         Assert.Contains("guard_1", ctx.World.FailureReason);
-        // Tick 1: guard notices (alert, patience 3). Ticks 2-4 drain patience to 0 → hostile.
-        Assert.Equal(4, history.Count);
+        // Ticks 1-3: alert, patience 3→1. Tick 4: hostile (not caught yet). Ticks 5-6: chase
+        // step, then the catch.
+        Assert.Equal(6, history.Count);
+        Assert.Equal(GuardState.Hostile, ctx.World.Guards.Single().State);
     }
 
     [Fact]
