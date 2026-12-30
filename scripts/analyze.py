@@ -6,7 +6,7 @@
 
 Reads every directory that contains metrics.csv and run.json. Standard library only.
 Writes Markdown: calibration table and D_MAX recommendation, held-out success with Wilson
-95 % intervals, paired exact McNemar tests (same seeds), cost, library growth during training,
+95 % intervals, paired turn differences and exact McNemar tests, cost, library growth during training,
 skill use, induction acceptance, and variance across repeats.
 """
 import argparse
@@ -16,6 +16,7 @@ import math
 import os
 import sys
 from collections import defaultdict
+from statistics import median
 
 
 def load_run(path):
@@ -72,8 +73,8 @@ def mcnemar_exact(only_a, only_b):
     return min(1.0, 2 * tail)
 
 
-def success_by_seed(run):
-    return {r["seed"]: r["success"] == "1" for r in run["rows"]}
+def turns_by_seed(run):
+    return {r["seed"]: int(r["ticks"]) if r["success"] == "1" else None for r in run["rows"]}
 
 
 def num(rows, key):
@@ -174,7 +175,8 @@ def section_heldout(runs):
     test = [r for r in runs if r["name"].startswith("test_")]
     if not test:
         return None
-    lines = ["## Held-out results (tier 3)", ""]
+    tiers = sorted({r["info"]["tier"] for r in test})
+    lines = [f"## Held-out results ({', '.join(tiers)})", ""]
     rows = []
     for r in test:
         s = summary_row(r)
@@ -184,22 +186,29 @@ def section_heldout(runs):
                         "induce calls", "library", "failures"], rows))
 
     by_name = {r["name"]: r for r in test}
-    pairs = [("test_C_frozen", "test_A"), ("test_C_frozen", "test_R"), ("test_C_frozen", "test_E_frozen"),
+    pairs = [("test_C_frozen_t1", "test_A"), ("test_C_frozen_t2", "test_A"),
+             ("test_C_frozen", "test_A"), ("test_C_frozen", "test_R"), ("test_C_frozen", "test_E_frozen"),
              ("test_C_frozen", "test_B"), ("test_C_induce", "test_A"), ("test_C_valid_frozen", "test_E_valid_frozen"),
              ("test_RD", "test_R"), ("test_D", "test_A"), ("test_C_frozen", "test_D")]
     prow = []
     for a, b in pairs:
         if a in by_name and b in by_name:
-            sa, sb = success_by_seed(by_name[a]), success_by_seed(by_name[b])
-            seeds = sorted(set(sa) & set(sb), key=int)
-            only_a = sum(sa[x] and not sb[x] for x in seeds)
-            only_b = sum(sb[x] and not sa[x] for x in seeds)
-            prow.append([a, b, len(seeds), only_a, only_b, fmt_p(mcnemar_exact(only_a, only_b))])
+            ta, tb = turns_by_seed(by_name[a]), turns_by_seed(by_name[b])
+            seeds = ta.keys() & tb.keys()
+            shared = [seed for seed in seeds if ta[seed] is not None and tb[seed] is not None]
+            differences = [ta[seed] - tb[seed] for seed in shared]
+            delta = f"{median(differences):+g}" if differences else "—"
+            only_a = sum(ta[seed] is not None for seed in seeds) - len(shared)
+            only_b = sum(tb[seed] is not None for seed in seeds) - len(shared)
+            prow.append([a, b, len(seeds), only_a, only_b, len(shared), delta, fmt_p(mcnemar_exact(only_a, only_b))])
     if prow:
-        lines += ["", "Paired comparison on the same seeds (exact McNemar, two-sided):", "",
-                  table(["A", "B", "paired seeds", "only A wins", "only B wins", "p"], prow)]
-        lines += ["", "Hypotheses (PLAN §9.7): H1 C_frozen vs A · H2 C_frozen vs E_frozen (and the valid-admission pair) · "
-                      "H4 C_frozen vs R. H3 is in the training section."]
+        lines += ["", "Paired turns to exit (first run minus second). The median uses only seeds "
+                  "solved by both. Negative values mean fewer turns in the first run. "
+                  "The two-sided exact McNemar p-value tests success rates.", "",
+                  table(["First run", "Second run", "Paired seeds", "Only first wins", "Only second wins",
+                         "Both win", "Median turn difference", "p"], prow)]
+        lines += ["", "H1 compares turns for C_frozen vs A. H2 and H4 compare success for "
+                  "C_frozen vs E_frozen and R. H3 is in the training section."]
     return "\n".join(lines)
 
 

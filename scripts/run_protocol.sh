@@ -149,6 +149,10 @@ phase_test() {
   run test_A  --condition A  "${t[@]}"
   run test_D  --condition D  "${t[@]}"
   run test_B  --condition B  "${t[@]}"
+  # Evaluate each curriculum checkpoint on the same maps with induction paused.
+  for tier in 1 2; do
+    run "test_C_frozen_t$tier" --condition C "${t[@]}" --freeze --skills "$OUT/train_C_t$tier/library.json"
+  done
   run test_C_frozen       --condition C "${t[@]}" --freeze --skills "$OUT/train_C_t3/library.json"
   run test_C_induce       --condition C "${t[@]}"          --skills "$OUT/train_C_t3/library.json"
   run test_E_frozen       --condition E "${t[@]}" --freeze --skills "$OUT/train_E_t3/library.json"

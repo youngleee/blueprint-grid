@@ -63,7 +63,7 @@ scripts/run_protocol.sh train test variance verify analyze
 | Phase | Runs | What it answers |
 |---|---|---|
 | `train` | `train_<C,E,C_valid,E_valid>_t1..t3` | curriculum tier 1 → 2 → 3, each phase starting from the previous `library.json` |
-| `test` | `test_R, RD, A, D, B, C_frozen, C_induce, E_frozen, C_valid_frozen, E_valid_frozen` | held-out tier-3 seeds 1001–1050 |
+| `test` | `test_R, RD, A, D, B, C_frozen_t1, C_frozen_t2, C_frozen, C_induce, E_frozen, C_valid_frozen, E_valid_frozen` | held-out tier-3 seeds 1001–1050 |
 | `variance` | `var_C_frozen_1..3` | live repeats of frozen C with fresh caches |
 | `verify` | `replay_check.txt` per run | every episode re-executed from its trace without the LLM must reproduce each recorded outcome |
 | `analyze` | `runs/protocol/results.md` | all tables below |
@@ -74,11 +74,13 @@ Seed sets are disjoint: training 1–60, held-out 1001–1050. Every run writes
 
 ### Measuring improvement
 
-Use the same held-out seeds for each frozen library snapshot and the baseline.
-The planned paired turn report compares `ticks` in `metrics.csv` on shared
+The test phase evaluates the C library after each training tier on the same
+held-out maps as A. Read the rows for `test_C_frozen_t1`, `test_C_frozen_t2`
+and `test_C_frozen` (tier 3) against `test_A` in order. Check the shared
+success counts alongside the medians because the solved maps can differ.
+The paired turn report compares `ticks` in `metrics.csv` on shared
 successes and counts seeds solved by only one agent. Negative differences
-(skill agent minus baseline) mean fewer turns. The current report covers
-success and skill use. Calibration is optional for historical capped runs.
+(skill agent minus baseline) mean fewer turns. A dash means no seed was solved by both agents. Calibration is optional for historical capped runs.
 
 ### Interrupting and resuming
 
@@ -108,7 +110,7 @@ To reduce cost: `HELDOUT=1001-1025`, drop the `*_valid` curricula (edit `phase_t
 |---|---|
 | Training | `attempts accepted` (can the model write admissible skills at all?), library size per tier, LLM calls per 5-episode block (H3: falling for C) |
 | Held-out results | success with Wilson 95 % intervals; failure reasons |
-| Paired comparison | H1 `C_frozen` vs `A`, H2 `C_frozen` vs `E_frozen` (and the `valid` pair), H4 `C_frozen` vs `R`; exact McNemar p on the same seeds |
+| Paired comparison | H1 `C_frozen` vs `A`, H2 `C_frozen` vs `E_frozen` (and the `valid` pair), H4 `C_frozen` vs `R`; median paired turn difference and exact McNemar p for success on the same seeds |
 | Skill use | which induced skills are actually called and how often they succeed |
 | Live variance | spread of frozen C across fresh-cache repeats |
 

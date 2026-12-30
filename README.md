@@ -37,7 +37,7 @@ the live runs — see [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 
 Measure turns to exit on shared successful seeds as the skill library grows.
 Episodes run until exit or terminal failure by default. Ctrl-C interrupts
-the run. See the [experiment guide](docs/EXPERIMENTS.md) for the planned
+the run. See the [experiment guide](docs/EXPERIMENTS.md) for the
 paired turn comparison and existing success reports.
 
 ## Requirements

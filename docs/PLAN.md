@@ -790,7 +790,7 @@ directory also has `run.json` (configuration, decider, model, cache mode,
 budget, summary; never the API key) and `traces/seed_N.jsonl` (per decision:
 facts, action, args, reason, outcome, raw reply, tokens).
 
-Primary comparison (planned): for each held-out seed solved by both agents,
+Primary comparison: for each held-out seed solved by both agents,
 compute ticks with skills minus ticks without skills. Report the median
 difference, number of shared successes, and successes unique to each agent.
 Repeat with frozen library snapshots to track improvement. Report decisions,

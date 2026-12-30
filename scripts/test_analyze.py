@@ -16,7 +16,7 @@ HEADER = ("condition,tier,seed,success,end_reason,decisions,ticks,invalid_action
           "skill_pre_fail,induce_calls,skills_induced,skills_rejected,induce_tokens_in,induce_tokens_out").split(",")
 
 
-def write_run(root, name, condition, successes, decisions=None, freeze=None, max_decisions=40):
+def write_run(root, name, condition, successes, decisions=None, freeze=None, max_decisions=40, ticks=None):
     d = os.path.join(root, name)
     os.makedirs(os.path.join(d, "traces"))
     with open(os.path.join(d, "run.json"), "w") as f:
@@ -29,6 +29,7 @@ def write_run(root, name, condition, successes, decisions=None, freeze=None, max
             row = {k: "0" for k in HEADER}
             row.update(condition=condition, tier="tier3", seed=str(1001 + i), success="1" if ok else "0",
                        end_reason="exit" if ok else "caught by guard_1",
+                       ticks=str(ticks[i] if ticks else 10),
                        decisions=str(decisions[i] if decisions else 10), llm_calls="10", tokens_in="7000")
             w.writerow(row)
 
@@ -58,12 +59,25 @@ class Report(unittest.TestCase):
             out = os.path.join(root, "results.md")
             subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "analyze.py"), root, "--out", out],
                            check=True, capture_output=True)
-            text = open(out).read()
+            with open(out) as f:
+                text = f.read()
             self.assertIn("| test_C_frozen | test_A | 10 | 7 | 0 |", text)
             self.assertIn("9/10", text)
             # Successes used 5, 8, 12, 20, 30, 50 decisions: 4/10 = 40 % from d=20, 50 % from d=30.
             self.assertIn("**D_MAX = 29**", text)
             self.assertNotIn("Stub provider", text)
+
+    def test_turn_differences_use_only_shared_successes(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_run(root, "test_R", "R", [True, True, False, True, True], ticks=[10, 30, 2, 1, 50])
+            write_run(root, "test_RD", "RD", [True, True, True, False], ticks=[5, 28, 99, 500])
+            write_run(root, "test_A", "A", [False] * 4)
+            write_run(root, "test_C_frozen", "C", [True] * 4, freeze=True)
+            write_run(root, "test_C_frozen_t1", "C", [True] * 4, freeze=True)
+            text = analyze.section_heldout(analyze.find_runs([root]))
+            self.assertIn("| test_RD | test_R | 4 | 1 | 1 | 2 | -3.5 |", text)
+            self.assertIn("| test_C_frozen_t1 | test_A | 4 | 4 | 0 | 0 | — |", text)
+            self.assertIn("| test_C_frozen | test_A | 4 | 4 | 0 | 0 | — |", text)
 
     def test_failed_attempts_are_ignored(self):
         with tempfile.TemporaryDirectory() as root:
