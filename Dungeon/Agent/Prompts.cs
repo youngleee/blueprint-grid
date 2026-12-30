@@ -17,7 +17,7 @@ public static class Prompts
         sb.AppendLine("Guards block corridors. A guard that notices you becomes alert; if it stays alert near you too long it turns hostile and chases you. It catches you (and you lose) only on its own turn while standing next to you, so you always get one action to react. Calm, bribed or distracted guards let you pass.");
         sb.AppendLine("Closed doors block movement and sight for you and for guards. You can close an open door again to shut a pursuing guard behind it; a guard that cannot see you for a few ticks gives up and walks back to its post.");
         sb.AppendLine("Outcomes of talk, give, throw, lockpicks and pushing doors are uncertain. Failed attempts cost time.");
-        sb.AppendLine("You have a limited number of decisions. Each action below is one decision.");
+        sb.AppendLine("Reach the exit in as few turns as possible. One decision can take multiple turns.");
         sb.AppendLine();
         sb.AppendLine("Available actions:");
         foreach (var a in space.Actions)
@@ -32,11 +32,12 @@ public static class Prompts
 
     // `usable` (optional): skill calls whose precondition holds now, e.g. "calm_guard(guard_1)". It is
     // the applicable-action hint of PLAN §6.1; the system prompt still lists every action.
-    public static string ChooseActionUser(FactSet facts, IReadOnlyList<string> history, int decisionsLeft,
+    public static string ChooseActionUser(FactSet facts, IReadOnlyList<string> history, int? decisionsLeft,
         IReadOnlyList<string>? usable = null)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Decisions left: {decisionsLeft}");
+        if (decisionsLeft.HasValue)
+            sb.AppendLine($"Decisions left: {decisionsLeft}");
         sb.AppendLine();
         sb.AppendLine("Current situation:");
         sb.AppendLine(facts.ToText());

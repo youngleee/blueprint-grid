@@ -14,7 +14,7 @@ Update this table in the same commit as the work it describes.
 | — | CLI `play` / `render` + `docs/TESTING.md` (manual testing aid) | done |
 | 4 | Facts, condition evaluator, `go_to` / `explore` | done |
 | 4b | MARS host for `DungeonWorld`, PyGame update | done (week 9): `Dungeon.Mars` replays a recorded episode in MARS; `Visualization/main.py dungeon` |
-| 5 | Action space, LLM client + cache + budget, `choose_action`, conditions A and R, experiment runner | done (offline); live calibration needs API key |
+| 5 | Action space, LLM client + cache + budget, `choose_action`, conditions A and R, experiment runner | done (offline); live runs need API key |
 | 6 | Skill DSL, interpreter, contracts, skills in `A_t`, hand-written library, conditions D and RD | done; first evidence in §9.1 |
 | 7 | Skill validator, scenario tester (calibrated), admission feedback, `skills --test`, `run --skills` | done |
 | 8 | `induce_skill` prompt, induction loop with feedback, conditions B / C / E, frozen held-out runs, usable-skills hint | done (offline with stub); live runs need API key |
@@ -22,7 +22,7 @@ Update this table in the same commit as the work it describes.
 | — | Robustness audit (§14.1): 12 defects found by probing and fuzzing, all fixed with regression tests | done |
 | — | CI on every push: build, tests, admission, stub protocol dry run + trace verification | done |
 | — | Pursuit: guards chase, catching is a turn, doors close, tier 4, escape skills in admission | done; baselines re-measured in §9.1 |
-| 10–12 | Live runs: calibrate, train, held-out test, variance (on the experiment machine) | next — needs API key |
+| 10–12 | Live runs: train, held-out test, variance (on the experiment machine) | next — needs API key |
 | 13–15 | Report from `results.md`, qualitative traces | — |
 
 ---
@@ -45,20 +45,12 @@ invent reusable, parameterized, closed-loop skills.
 
 ## 2. Research question and claim
 
-**RQ:** Can an LLM agent extend its own action space with verified skills such
-that it solves unseen, stochastic tasks it cannot solve with primitives alone
-under the same decision budget?
-
-**Claim to demonstrate:**
-
-> An LLM agent in a partially observable, stochastic grid dungeon grows its
-> action set with verified, parameterized, closed-loop skills, and with the same
-> decision budget solves held-out dungeons that a primitives-only agent cannot.
+**RQ:** Does an LLM agent reach the exit in fewer turns on unseen stochastic
+dungeons as it builds a library of verified skills?
 
 **Sub-questions**
 
-1. Does a persistent skill library raise held-out success under a fixed
-   decision budget? (C vs. A)
+1. How do turns to exit and success change with the learned library (C vs. A)?
 2. Is closed-loop, parameterized structure required, or would macros suffice?
    (C vs. E)
 3. Does LLM usage per episode decrease as the library grows? (C over episodes)
@@ -80,12 +72,8 @@ A skill *s* added to `Library_t` counts as an expansion iff it is:
 | 3 | **Parameterized** | Binds to typed entities/items at call time, not absolute coordinates |
 | 4 | **Declared contract** | Has precondition and expected effect, both checked at runtime |
 | 5 | **Verified** | Passes generated test scenarios before registration (§6.4) |
-| 6 | **Capability-raising** | Increases success on held-out tasks under the same decision budget |
-
-Property 6 answers the objection "the agent could already do this with
-primitives": physical capability is unchanged by construction; capability is
-measured *relative to a decision budget* (temporal abstraction shortens the
-decision horizon — standard in hierarchical RL).
+The five checks define expansion. Measure its benefit separately. One decision
+can execute multiple turns, so fewer decisions alone do not establish faster play.
 
 ## 4. Related work (reading list, week 1)
 
@@ -309,7 +297,7 @@ skills, not path planning.
 ### 6.1 Decision loop (ReAct-style)
 
 ```
-loop until goal | failure | decision budget exhausted:
+loop until goal | terminal failure | interruption:
     facts      = Observe(world)
     applicable = { a ∈ A_t | a.pre(facts) holds }
     choice     = LLM.Choose(goal, facts, applicable, recent_history)   // 1 decision
@@ -329,7 +317,7 @@ loop until goal | failure | decision budget exhausted:
   unseen entity gives the same `invalid` message as naming a non-existent one,
   so the error text cannot leak hidden state.
 - `EpisodeRunner` loops facts → `IDecider` → `ActionSpace.Execute`. Stops on
-  exit, hostile guard, decision budget or 500 ticks. Unparseable replies and
+  exit, capture or interruption. Unparseable replies and
   invalid actions cost a decision (no tick) and appear in the next prompt's
   history, so the model sees its mistakes.
 - Deciders: `LlmDecider` (choose_action prompt) and `RuleBasedDecider`
@@ -751,9 +739,8 @@ D_max = 40, same seeds for both (paired):
 | 3 | 84.0 % | 95.5 % | 6 | 29 | p = 0.00012 | 28.1 → 22.6 |
 | 4 | 60.5 % | 69.0 % | — | — | — | 36.2 → 33.6 |
 
-This is the first evidence that a closed-loop, parameterized skill raises
-success under the same decision budget (§3 property 6) — here with a
-hand-written skill. Under the pursuit rules R's tier-3 failures are mostly
+In this historical experiment, a hand-written skill raised success under
+a 40-decision cap. The table reports decisions per episode. Under the pursuit rules R's tier-3 failures are mostly
 decision-budget exhaustions (29/32), not catches: a guard that turns hostile
 now chases the agent away from the route instead of ending the episode. RD's
 remaining 9/200 failures include 8 catches. Tier 4 is harder for both and is
@@ -777,12 +764,11 @@ on tier 3, as before.
   unchanged); reported twice — frozen (pure transfer) and with induction
   enabled starting from the trained library.
 
-### 9.3 Budget
+### 9.3 Episode termination
 
-- Decision budget per episode: **D_max** (calibrated in week 5 so that A
-  succeeds on ≤ ~40 % of tier-3 tasks — tuned openly, value reported). CLI
-  default 40 until calibrated with live runs.
-- Tick budget per episode: T_max = 500 (safety cap).
+- Run until exit or terminal world failure. There is no default decision or
+  turn limit. Record manual interruptions as aborted runs outside the results.
+- Use explicit limits only for debugging or reproducing historical runs.
 - Induction calls do not count as decisions but are capped (≤ 6 per episode,
   ≤ 3 per request) and reported separately (`induce_calls`,
   `induce_tokens_*`).
@@ -804,23 +790,16 @@ directory also has `run.json` (configuration, decider, model, cache mode,
 budget, summary; never the API key) and `traces/seed_N.jsonl` (per decision:
 facts, action, args, reason, outcome, raw reply, tokens).
 
-Planned columns, added with skills:
-
-| Metric | Purpose |
-|---|---|
-| `success` | primary |
-| `decisions_used`, `ticks_used` | efficiency |
-| `llm_calls_choose`, `llm_calls_induce`, `tokens_in/out` | cost; should fall over episodes in C |
-| `max_skill_depth` | expansion over time |
-| `skill_invocations`, `skill_reuse_new_seed` | reuse / transfer |
-| `wrong_skill_selected` | skill shadowing indicator |
-| `failure_reason` | hostile / trap / budget / stuck |
+Primary comparison (planned): for each held-out seed solved by both agents,
+compute ticks with skills minus ticks without skills. Report the median
+difference, number of shared successes, and successes unique to each agent.
+Repeat with frozen library snapshots to track improvement. Report decisions,
+model calls and skill reuse separately.
 
 ### 9.5 Statistics
 
 Implemented in `scripts/analyze.py` (standard-library Python): Wilson 95 %
-intervals, exact two-sided McNemar on paired seeds, D_MAX from the
-calibration curve. Checked by `scripts/test_analyze.py` (known Wilson values;
+intervals, exact two-sided McNemar on paired seeds, and historical decision-budget calibration. Checked by `scripts/test_analyze.py` (known Wilson values;
 McNemar 7/23 = 0.0052 as in §9.1).
 
 - Held-out success rate per condition with Wilson 95 % CI.
@@ -831,17 +810,17 @@ McNemar 7/23 = 0.0052 as in §9.1).
 
 1. **Expansion curve:** `library_size` and `llm_calls/episode` vs. training
    episode (condition C, B for contrast).
-2. **Main result:** held-out success for A / B / C / E under equal D_max.
+2. **Main result:** paired turns to exit and success for A / B / C / E.
 3. **Qualitative trace:** one skill's life cycle — induced, tested (k/5),
    reused on an unseen seed where the entity behaved differently, with a branch
    taken that was not taken during induction.
 
 ### 9.7 Hypotheses
 
-- H1: C > A on held-out success (equal D_max).
+- H1: C takes fewer turns than A on shared successes.
 - H2: C > E on held-out success; gap larger on seeds with high outcome variance.
 - H3: In C, LLM calls per episode decrease across training episodes.
-- H4: C ≥ R on held-out tier-3 success (equal D_max).
+- H4: C ≥ R on held-out tier-3 success.
 - Reference (week 6, no LLM): RD > R on tier 1 and 3 — confirmed offline, §9.1.
 
 A negative result for any hypothesis is reported as such.
@@ -953,7 +932,7 @@ reported as results.
 | 2 | Rng, DungeonWorld, Generator, Visibility | 1 000-seed generator property test green |
 | 3 | Guard, Door, items, primitives | Entity transition tests green |
 | 4 | Facts, helpers (`go_to`, `explore`), MARS host, visualization update | Manual walk-through of a seed in PyGame with fog of war |
-| 5 | LLM client + cache, `choose_action`, condition A end to end; **calibrate D_max**; cost estimate | A runs 20 seeds; replay matches; cost/episode known |
+| 5 | LLM client + cache, `choose_action`, condition A end to end; measure turns; cost estimate | A runs 20 seeds; replay matches; cost/episode known |
 | 6 | Skill model, DSL parser, interpreter | Interpreter tests green; hand-written `distract_guard` works |
 | 7 | Validator, ScenarioTester | Known-good passes, known-bad fails |
 | 8 | **Checkpoint.** Induction prompt + loop | One skill induced, verified and reused live. *If not reached: cut traps and nesting.* |
@@ -981,7 +960,7 @@ reported as results.
 |---|---|---|---|
 | Cheap model produces invalid DSL | high | medium | JSON mode, grammar in prompt, 2 format examples, feedback loop (3 attempts), validator messages specific |
 | Induced skills are trivial macros anyway | medium | high | Closed-loop is a validator requirement for condition C (§3 property 2); E quantifies the difference |
-| A already solves everything | medium | high | Calibrate D_max in week 5; stochastic entities punish open-loop play |
+| A already solves everything | medium | high | Compare turns on shared successes; stochastic entities punish open-loop play |
 | Simple rules (R) already solve everything | medium | high | R is 84.0 % on tier 3 (200 seeds); RD with a closed-loop skill is 95.5 % (p = 0.00012), so there is headroom skills can use. Report C vs. R honestly (H4) |
 | LLM-induced skills are worse than hand-written ones | high | high | One of three hand-written `calm_guard` drafts was no better than R. Calibrated scenario tests (§6.4) reject that draft in 36/40 seed blocks; RD is the reference for what a good skill achieves |
 | Scenario tester misjudges skills | medium | high | Measured error rates (§6.4): ~5 % false reject, ~10 % false accept on the calibration drafts. Report accepted skills' full-episode performance, not only their test pass rate |
@@ -1025,7 +1004,7 @@ the protocol uses. Each finding has a regression test in
   coordinates) return `invalid` or `unreachable` in < 5 ms.
 - Skill parser and condition parser on deep nesting (JSON depth limit
   enforced), huge numbers, empty input.
-- All 150 seeds the protocol uses generate, and so do 20 000 per tier.
+- All 150 seeds in the original protocol generate, and so do 20 000 per tier.
 - Headline numbers after the pursuit change (a feature, not a fix): R 168/200,
   RD 191/200 on tier 3; RD was unchanged, R's failure mode moved to the
   decision budget. The stub dry run (25 runs) replays without a single
@@ -1046,7 +1025,7 @@ entity each (§14 risk table).
 
 ## 16. Open questions for the supervisor
 
-1. Is the budget-relative definition of expansion (§3, property 6) accepted?
+1. Is the paired turn comparison (§9.4) appropriate?
 2. Are the built-in navigation helpers (`go_to`, `explore`) acceptable, given
    the focus on interaction skills rather than path planning?
 3. Verification threshold: ≥ 3/5 scenario tests — acceptable, or stricter?

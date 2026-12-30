@@ -8,7 +8,7 @@ definitions and current status are in [`docs/PLAN.md`](docs/PLAN.md).
 **Status:** environment, agent observation layer, LLM integration (client,
 record/replay cache, budget), the skill language, interpreter, validator and
 scenario tester, LLM skill induction, and all conditions (A, R, D, RD, B, C,
-E) are implemented and tested offline. First result:
+E) are implemented and tested offline. Historical result (40 decisions per episode):
 a hand-written closed-loop skill raises the rule baseline from 84.0 % to
 95.5 % on tier 3 (200 paired seeds, p = 0.00012). Guards pursue: a hostile one
 leaves its post, and catching the agent takes a separate turn, so the agent can
@@ -32,6 +32,13 @@ the live runs — see [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md).
 | `Dungeon.Mars/` | MARS host that replays a recorded episode (demo) |
 | `Visualization/` | PyGame visualizer for MARS runs: `python main.py dungeon` for the replay |
 | `GridBlueprint/` | **Previous prototype** (MARS detour agent), kept for reference |
+
+## Current experiment
+
+Measure turns to exit on shared successful seeds as the skill library grows.
+Episodes run until exit or terminal failure by default. Ctrl-C interrupts
+the run. See the [experiment guide](docs/EXPERIMENTS.md) for the planned
+paired turn comparison and existing success reports.
 
 ## Requirements
 

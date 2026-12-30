@@ -38,7 +38,7 @@ jobs:
 
       - name: Protocol dry run (stub provider, small seed sets) with trace verification
         run: |
-          PROVIDER=stub OUT=runs/ci TRAIN1=1-3 TRAIN2=4-6 TRAIN3=7-9 HELDOUT=1001-1005 CAL_SEEDS=2001-2005 \
+          PROVIDER=stub D_MAX=40 OUT=runs/ci TRAIN1=1-3 TRAIN2=4-6 TRAIN3=7-9 HELDOUT=1001-1005 CAL_SEEDS=2001-2005 \
             scripts/run_protocol.sh calibrate train test verify analyze
 
       - name: Keep the dry-run report

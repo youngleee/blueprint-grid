@@ -161,12 +161,12 @@ def section_calibration(runs):
         final = len(used) / n
         if final <= 0.40:
             lines += ["", f"A succeeds on {pct(final)} even with {cap} decisions, so every budget up to {cap} satisfies "
-                          "the ≤ 40 % rule (PLAN §9.3). Pick D_MAX from where R and RD level off in the table, "
+                          "the ≤ 40 % rule (historical calibration). Pick D_MAX from where R and RD level off in the table, "
                           "and report that A is weak at any budget."]
         else:
             # Largest budget d with success(A, d) <= 40 %.
             d_max = max(d for d in range(1, cap + 1) if sum(u <= d for u in used) / n <= 0.40)
-            lines += ["", f"Largest budget at which A succeeds on ≤ 40 % (PLAN §9.3): **D_MAX = {d_max}**."]
+            lines += ["", f"Largest budget at which A succeeds on ≤ 40 % (historical calibration): **D_MAX = {d_max}**."]
     return "\n".join(lines)
 
 

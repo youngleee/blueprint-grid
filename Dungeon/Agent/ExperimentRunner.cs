@@ -9,7 +9,7 @@ public sealed record ExperimentConfig(
     string Condition,
     string Tier,
     IReadOnlyList<int> Seeds,
-    int MaxDecisions,
+    int? MaxDecisions,
     string OutputDir,
     string Provider,
     string Model,

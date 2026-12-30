@@ -121,7 +121,7 @@ dotnet run --project Dungeon.Cli -- run --condition A|R [options]
 | `--condition` | required | `A` LLM, primitives + helpers · `R` rules, no LLM · `D` LLM + hand-written skills · `RD` rules + hand-written skills · `B` LLM + induction, library reset per episode · `C` LLM + induction, persistent library · `E` as C with macros only |
 | `--tier` | `3` | `1`, `2`, `3`, `4` (two guards + both doors) |
 | `--seeds` | `1-20` | `1-20`, `1,4,9`, `5` |
-| `--max-decisions` | `40` | decision budget D_max per episode |
+| `--max-decisions` | unset | optional decision cap for debugging or historical runs |
 | `--llm` | `record` | `record` (cache, call on miss) · `replay` (cache only, offline) · `live` (always call) |
 | `--provider` | from `.env`, else `openai` | `openai` · `stub` (offline, pipeline checks only) |
 | `--max-calls`, `--max-tokens` | `2000`, `3000000` | hard caps on real API usage per run |
@@ -148,9 +148,9 @@ Output directory:
 
 | # | Case | Command | Expected |
 |---|---|---|---|
-| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200` | 168/200; failures are mostly `decision_budget` (pursuit), a few `caught by guard_1` |
-| R1b | Skills help the rules | `run --condition RD --tier 3 --seeds 1-200` | 191/200, fewer decisions than R; `skill_invocations` > 0 in `metrics.csv` |
-| R1e | Pursuit tier | `run --condition R --tier 4 --seeds 1-200`, then RD | R 121/200, RD 138/200 |
+| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200 --max-decisions 40` | Historical result 168/200; failures are mostly `decision_budget` (pursuit), a few `caught by guard_1` |
+| R1b | Skills help the rules | `run --condition RD --tier 3 --seeds 1-200 --max-decisions 40` | 191/200, fewer decisions than R; `skill_invocations` > 0 in `metrics.csv` |
+| R1e | Pursuit tier | `run --condition R --tier 4 --seeds 1-200 --max-decisions 40`, then RD | R 121/200, RD 138/200 |
 | R1d | Compare skill drafts | `run --condition RD --tier 3 --seeds 1-200 --skills Dungeon.Tests/Fixtures/calm_guard_v1.json` (then v2) | v1 195/200, v2 171/200 (built-in v3: 191/200) |
 | R1c | Skill steps in traces | open any `traces/seed_N.jsonl` from R1b | skill lines have `"kind":"skill"` and a `skill_steps` list |
 | R2 | Offline LLM pipeline | `run --condition A --provider stub --tier 3 --seeds 1-5` | runs, writes outputs; low success is expected (the stub only explores) |

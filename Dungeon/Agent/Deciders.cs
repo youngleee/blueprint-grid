@@ -15,7 +15,7 @@ public sealed record DecisionRecord(
 public interface IDecider
 {
     string Name { get; }
-    Task<DecisionRecord> DecideAsync(FactSet facts, ActionSpace space, IReadOnlyList<string> history, int decisionsLeft,
+    Task<DecisionRecord> DecideAsync(FactSet facts, ActionSpace space, IReadOnlyList<string> history, int? decisionsLeft,
         CancellationToken ct = default);
 }
 
@@ -24,7 +24,7 @@ public sealed class LlmDecider(ILlmClient client, string model, double? temperat
     public string Name => $"llm:{model}";
 
     public async Task<DecisionRecord> DecideAsync(FactSet facts, ActionSpace space, IReadOnlyList<string> history,
-        int decisionsLeft, CancellationToken ct = default)
+        int? decisionsLeft, CancellationToken ct = default)
     {
         var request = new LlmRequest(model, temperature, Prompts.ChooseActionType,
             Prompts.ChooseActionSystem(space), Prompts.ChooseActionUser(facts, history, decisionsLeft, UsableSkills.List(facts, space)),
@@ -48,7 +48,7 @@ public sealed class RuleBasedDecider : IDecider
     public string Name => "rules";
 
     public Task<DecisionRecord> DecideAsync(FactSet f, ActionSpace space, IReadOnlyList<string> history,
-        int decisionsLeft, CancellationToken ct = default) =>
+        int? decisionsLeft, CancellationToken ct = default) =>
         Task.FromResult(new DecisionRecord(Choose(f, space, history), null, 0, 0, false, null, null));
 
     private static Decision Choose(FactSet f, ActionSpace space, IReadOnlyList<string> history)

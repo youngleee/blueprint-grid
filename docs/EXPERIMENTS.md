@@ -45,46 +45,45 @@ Runs every phase with the offline stub on small seed sets, to prove the machine 
 work before spending money:
 
 ```bash
-PROVIDER=stub OUT=runs/dry TRAIN1=1-5 TRAIN2=6-10 TRAIN3=11-15 HELDOUT=1001-1010 \
-  CAL_SEEDS=2001-2010 REPEATS=2 scripts/run_protocol.sh all variance
+PROVIDER=stub D_MAX=40 OUT=runs/dry TRAIN1=1-5 TRAIN2=6-10 TRAIN3=11-15 HELDOUT=1001-1010 \
+  REPEATS=2 scripts/run_protocol.sh train test variance verify analyze
 open runs/dry/results.md         # or any Markdown viewer
 ```
 
+Use an explicit decision limit for stub checks because a scripted agent can loop indefinitely.
 The report starts with a "Stub provider" warning; the numbers are pipeline checks only.
 
 ## 3. The live protocol
 
 ```bash
 scripts/run_protocol.sh check
-scripts/run_protocol.sh calibrate       # A, R, RD with D_CAL=80 on CAL_SEEDS
-python3 scripts/analyze.py runs/protocol   # read "Calibration", choose D_MAX
-D_MAX=<value> scripts/run_protocol.sh train test variance verify analyze
+scripts/run_protocol.sh train test variance verify analyze
 ```
 
 | Phase | Runs | What it answers |
 |---|---|---|
-| `calibrate` | `cal_A`, `cal_R`, `cal_RD` on 30 tier-3 seeds, 80 decisions | success as a function of the budget; pick D_MAX (PLAN §9.3) |
 | `train` | `train_<C,E,C_valid,E_valid>_t1..t3` | curriculum tier 1 → 2 → 3, each phase starting from the previous `library.json` |
-| `test` | `test_R, RD, A, D, B, C_frozen, C_induce, E_frozen, C_valid_frozen, E_valid_frozen` | held-out tier-3 seeds 1001–1050 at D_MAX |
+| `test` | `test_R, RD, A, D, B, C_frozen, C_induce, E_frozen, C_valid_frozen, E_valid_frozen` | held-out tier-3 seeds 1001–1050 |
 | `variance` | `var_C_frozen_1..3` | live repeats of frozen C with fresh caches |
 | `verify` | `replay_check.txt` per run | every episode re-executed from its trace without the LLM must reproduce each recorded outcome |
 | `analyze` | `runs/protocol/results.md` | all tables below |
 
-Seed sets are disjoint: training 1–60, held-out 1001–1050, calibration 2001–2030. Every run writes
+Seed sets are disjoint: training 1–60, held-out 1001–1050. Every run writes
 `run.json`, `metrics.csv`, `traces/`, and for B/C/E also `library.json` and `induction.jsonl`
 (formats: `docs/TESTING.md` → *Experiment runs*).
 
-### Choosing D_MAX
+### Measuring improvement
 
-The rule (PLAN §9.3) is "the largest budget at which A succeeds on ≤ 40 % of tier-3 seeds".
-`analyze.py` computes it from the calibration runs. If A stays below 40 % at every budget
-(it does with the stub), use the budget where R and RD stop improving instead, and say so in
-the report. Do not tune D_MAX on the held-out seeds.
+Use the same held-out seeds for each frozen library snapshot and the baseline.
+The planned paired turn report compares `ticks` in `metrics.csv` on shared
+successes and counts seeds solved by only one agent. Negative differences
+(skill agent minus baseline) mean fewer turns. The current report covers
+success and skill use. Calibration is optional for historical capped runs.
 
 ### Interrupting and resuming
 
-Press Ctrl-C once (or send SIGTERM, e.g. when a session times out): the current run stops after
-the step in progress and writes `run.json` with `aborted_reason: interrupted` (a second signal
+Press Ctrl-C once or send SIGTERM. The current run stops at the next cancellation
+check and writes `run.json` with `aborted_reason: interrupted` (a second signal
 kills it immediately). The protocol script then stops too. Rerun the same command to
 resume: finished runs are skipped, an aborted one is moved aside to `<name>.failed-<time>` (kept
 for inspection, ignored by analysis and verify) and redone. The LLM cache (`cache/llm/openai/`,
@@ -96,33 +95,17 @@ phase stops with the log path; nothing later runs on missing inputs.
 
 ## 4. Cost estimate
 
-Measured with the stub prompts (same prompt text as the live runs): ≈ 780 input + 15 output
-tokens per decision call, ≈ 1 650 input + up to 1 500 output tokens per induction call. A full
-episode is 10–40 decision calls.
+Episode length varies. Estimate costs from a pilot using the actual token
+counts and current model prices. The per-run call and token caps stop the
+experiment rather than scoring an unfinished episode as a loss.
 
-| Phase | Episodes | Decision calls (≤) | Induction calls (≤) |
-|---|---|---|---|
-| calibrate | 30 LLM (A) | 2 400 | 0 |
-| train (4 curricula × 60 seeds) | 240 | 9 600 | 1 440 |
-| test (8 LLM conditions × 50 seeds) | 400 | 16 000 | ~600 |
-| variance (3 × 50) | 150 | 6 000 | 0 |
-
-Upper bound ≈ 34 000 decision calls ≈ 27 M input tokens, plus ≈ 2 000 induction calls ≈ 3 M input /
-3 M output tokens. With the default `gpt-6-luna` at $0.10 / $0.50 per 1M input / output tokens
-(OpenAI's model page, 2026-11-17 — check the current price) that is **about $5 as an upper bound**;
-real runs end early on success, so expect roughly $2–3. This assumes `OPENAI_REASONING_EFFORT=none`:
-with reasoning on, hidden reasoning tokens are billed as output and the figure rises by an amount
-the smoke test's `tokens_out` will show. For another model, multiply its prices by the token counts. The hard caps per run (`MAX_CALLS=3000`,
-`MAX_TOKENS=6000000`) stop a run cleanly before it can exceed that; raise them only knowingly.
-
-To halve the cost: `HELDOUT=1001-1025`, drop the `*_valid` curricula (edit `phase_train`), or
+To reduce cost: `HELDOUT=1001-1025`, drop the `*_valid` curricula (edit `phase_train`), or
 `REPEATS=2`.
 
 ## 5. Reading `results.md`
 
 | Section | Look for |
 |---|---|
-| Calibration | A's success curve vs budget; the D_MAX line |
 | Training | `attempts accepted` (can the model write admissible skills at all?), library size per tier, LLM calls per 5-episode block (H3: falling for C) |
 | Held-out results | success with Wilson 95 % intervals; failure reasons |
 | Paired comparison | H1 `C_frozen` vs `A`, H2 `C_frozen` vs `E_frozen` (and the `valid` pair), H4 `C_frozen` vs `R`; exact McNemar p on the same seeds |

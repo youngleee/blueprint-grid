@@ -219,12 +219,25 @@ public class RobustnessTests : IDisposable
         return d!.FullName;
     }
 
+    [Fact]
+    public async Task Default_episode_continues_past_old_limits_until_interrupted()
+    {
+        using var stop = new CancellationTokenSource();
+        var client = new ScriptedLlmClient([]);
+        var decider = new CancelAfter(new LlmDecider(client, "m", 0), stop, 502);
+        var config = new EpisodeConfig(1, ScenarioOptions.Tier2, "tier2");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            EpisodeRunner.RunAsync(config, "A", decider, StandardActions.Create(), stop.Token));
+        Assert.Equal(502, client.Requests.Count);
+    }
+
     private sealed class CancelAfter(IDecider inner, CancellationTokenSource cts, int after) : IDecider
     {
         private int _n;
         public string Name => inner.Name;
 
-        public Task<DecisionRecord> DecideAsync(FactSet facts, ActionSpace space, IReadOnlyList<string> history, int decisionsLeft,
+        public Task<DecisionRecord> DecideAsync(FactSet facts, ActionSpace space, IReadOnlyList<string> history, int? decisionsLeft,
             CancellationToken ct = default)
         {
             if (++_n == after)

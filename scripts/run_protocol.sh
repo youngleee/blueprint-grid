@@ -7,16 +7,16 @@
 #   check        build, run the test suite, print settings (no LLM calls)
 #   calibrate    A, R, RD on tier 3 with a large decision budget, to choose D_MAX
 #   train        curriculum for C, E and C/E-valid: tier 1 -> 2 -> 3, library carried between phases
-#   test         held-out tier-3 evaluation of every condition at D_MAX
+#   test         held-out tier-3 evaluation of every condition with optional D_MAX
 #   variance     repeat frozen C on the held-out seeds with fresh caches (live variance)
 #   verify       re-execute every recorded episode from its trace (no LLM) and check it matches
 #   analyze      write $OUT/results.md from everything above
-#   all          check calibrate train test verify analyze
+#   all          check train test verify analyze
 #
 # Environment (all optional):
 #   PROVIDER=openai|stub   stub = offline dry run of the whole protocol, no key, no cost (default openai)
 #   OUT=runs/protocol      output root
-#   D_MAX=40               decision budget for train/test (set it from the calibrate phase)
+#   D_MAX=40               optional decision cap for historical runs and stub checks
 #   D_CAL=80               decision budget for the calibrate phase
 #   TRAIN1=1-20 TRAIN2=21-40 TRAIN3=41-60    training seeds per tier
 #   HELDOUT=1001-1050      held-out tier-3 seeds (never used in training)
@@ -31,7 +31,7 @@ cd "$(dirname "$0")/.."
 
 PROVIDER="${PROVIDER:-openai}"
 OUT="${OUT:-runs/protocol}"
-D_MAX="${D_MAX:-40}"
+D_MAX="${D_MAX:-}"
 D_CAL="${D_CAL:-80}"
 TRAIN1="${TRAIN1:-1-20}"
 TRAIN2="${TRAIN2:-21-40}"
@@ -82,6 +82,9 @@ run() {
   echo "run  $name: $*"
   mkdir -p "$OUT/logs"
   local log="$OUT/logs/$name.log" status=0
+  if [[ -n "$D_MAX" && "$name" != cal_* ]]; then
+    set -- "$@" --max-decisions "$D_MAX"
+  fi
   cli run "$@" --provider "$PROVIDER" --max-calls "$MAX_CALLS" --max-tokens "$MAX_TOKENS" --out "$dir" > "$log" 2>&1 || status=$?
   tail -3 "$log"
   if [[ $status -ne 0 ]]; then
@@ -106,7 +109,7 @@ phase_check() {
       exit 2
     fi
   fi
-  echo "provider=$PROVIDER out=$OUT D_MAX=$D_MAX held-out=$HELDOUT"
+  echo "provider=$PROVIDER out=$OUT D_MAX=${D_MAX:-unlimited} held-out=$HELDOUT"
 }
 
 phase_calibrate() {
@@ -121,15 +124,15 @@ phase_calibrate() {
 # train <label> <condition> [extra args]: curriculum tier 1 -> 2 -> 3, library carried forward.
 train() {
   local label="$1" cond="$2"; shift 2
-  run "train_${label}_t1" --condition "$cond" --tier 1 --seeds "$TRAIN1" --max-decisions "$D_MAX" "$@"
-  run "train_${label}_t2" --condition "$cond" --tier 2 --seeds "$TRAIN2" --max-decisions "$D_MAX" \
+  run "train_${label}_t1" --condition "$cond" --tier 1 --seeds "$TRAIN1" "$@"
+  run "train_${label}_t2" --condition "$cond" --tier 2 --seeds "$TRAIN2" \
       --skills "$OUT/train_${label}_t1/library.json" "$@"
-  run "train_${label}_t3" --condition "$cond" --tier 3 --seeds "$TRAIN3" --max-decisions "$D_MAX" \
+  run "train_${label}_t3" --condition "$cond" --tier 3 --seeds "$TRAIN3" \
       --skills "$OUT/train_${label}_t2/library.json" "$@"
 }
 
 phase_train() {
-  log "train (D_MAX=$D_MAX)"
+  log "train (D_MAX=${D_MAX:-unlimited})"
   build
   train C       C
   train E       E
@@ -138,9 +141,9 @@ phase_train() {
 }
 
 phase_test() {
-  log "held-out test (tier 3, seeds $HELDOUT, D_MAX=$D_MAX)"
+  log "held-out test (tier 3, seeds $HELDOUT, D_MAX=${D_MAX:-unlimited})"
   build
-  local t=(--tier 3 --seeds "$HELDOUT" --max-decisions "$D_MAX")
+  local t=(--tier 3 --seeds "$HELDOUT")
   run test_R  --condition R  "${t[@]}"
   run test_RD --condition RD "${t[@]}"
   run test_A  --condition A  "${t[@]}"
@@ -159,7 +162,7 @@ phase_variance() {
   for i in $(seq 1 "$REPEATS"); do
     # Own cache per repeat, so each repeat is a fresh set of live calls (temperature 0 can still vary).
     DUNGEON_LLM_CACHE="cache/variance_$i" run "var_C_frozen_$i" --condition C --tier 3 --seeds "$HELDOUT" \
-      --max-decisions "$D_MAX" --freeze --skills "$OUT/train_C_t3/library.json"
+      --freeze --skills "$OUT/train_C_t3/library.json"
   done
 }
 
@@ -195,7 +198,7 @@ for phase in "$@"; do
     variance) phase_variance ;;
     verify) phase_verify ;;
     analyze) phase_analyze ;;
-    all) phase_check; phase_calibrate; phase_train; phase_test; phase_verify; phase_analyze ;;
+    all) phase_check; phase_train; phase_test; phase_verify; phase_analyze ;;
     *) echo "unknown phase '$phase'" >&2; exit 1 ;;
   esac
 done

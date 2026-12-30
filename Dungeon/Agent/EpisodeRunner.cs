@@ -5,7 +5,7 @@ using Dungeon.Skills;
 
 namespace Dungeon.Agent;
 
-public sealed record EpisodeConfig(int Seed, ScenarioOptions Scenario, string Tier, int MaxDecisions, int MaxTicks = 500);
+public sealed record EpisodeConfig(int Seed, ScenarioOptions Scenario, string Tier, int? MaxDecisions = null, int? MaxTicks = null);
 
 public sealed record StepTrace(
     int Decision,

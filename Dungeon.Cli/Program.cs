@@ -8,7 +8,7 @@ using Dungeon.Skills;
 //   dotnet run --project Dungeon.Cli -- play   [--seed N] [--tier 1|2|3] [--sight R] [--skills handwritten|FILE]
 //   dotnet run --project Dungeon.Cli -- render [--seed N] [--tier 1|2|3]
 //   dotnet run --project Dungeon.Cli -- skills [--file FILE] [--test] [--macro]   (print, validate and test a library)
-//   dotnet run --project Dungeon.Cli -- run    --condition A|R|D|RD|B|C|E [--tier 3] [--seeds 1-20] [--max-decisions 40]
+//   dotnet run --project Dungeon.Cli -- run    --condition A|R|D|RD|B|C|E [--tier 3] [--seeds 1-20] [--max-decisions N]
 //                                              [--llm live|record|replay] [--provider openai|stub] [--out DIR]
 //                                              [--max-calls N] [--max-tokens N] [--env FILE] [--skills FILE]
 //                                              [--freeze] [--induce-attempts N] [--induce-calls N]
@@ -94,7 +94,7 @@ async Task<int> Run()
     var tier = Option("--tier") ?? "3";
     ExperimentRunner.TierOptions(tier);
     var seeds = ExperimentRunner.ParseSeeds(Option("--seeds") ?? "1-20");
-    var maxDecisions = IntOption("--max-decisions", 40);
+    int? maxDecisions = Option("--max-decisions") is null ? null : IntOption("--max-decisions", 0);
     var settings = LlmSettings.Load(Option("--env") ?? DefaultEnvFile());
     var provider = Option("--provider") ?? settings.Provider;
     var mode = (Option("--llm") ?? "record") switch
@@ -130,7 +130,8 @@ async Task<int> Run()
         decider = new LlmDecider(llm, settings.Model, settings.Temperature, settings.ReasoningEffort);
     }
 
-    Console.WriteLine($"condition {condition}, tier {tier}, {seeds.Count} seeds, max {maxDecisions} decisions");
+    var limit = maxDecisions.HasValue ? $"max {maxDecisions} decisions" : "no episode limit";
+    Console.WriteLine($"condition {condition}, tier {tier}, {seeds.Count} seeds, {limit}");
     Console.WriteLine($"decider {decider.Name}, {(!ExperimentRunner.UsesLlm(condition) ? "no LLM" : $"{settings.Describe()} provider={provider} cache={mode.ToString().ToLowerInvariant()} ({cacheDir})")}");
     Console.WriteLine($"output {outDir}\n");
 
