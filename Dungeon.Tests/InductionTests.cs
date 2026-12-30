@@ -104,7 +104,7 @@ public class SkillInducerTests
     public async Task Feeds_rejection_back_and_accepts_the_corrected_version()
     {
         var client = new ScriptedLlmClient(["not json", WeakCalm, GoodCalm]);
-        var r = await new SkillInducer(client, "m", 0, SkillForm.ClosedLoop).InduceAsync(Request(), StandardActions.Create(), [], 3);
+        var r = await new SkillInducer(client, "m", 0, SkillForm.ClosedLoop, tests: new ScenarioTestOptions(SeedBase: 5_000_000)).InduceAsync(Request(), StandardActions.Create(), [], 3);
 
         Assert.Equal("calm_any", r.Accepted?.Name);
         Assert.Equal(3, r.Attempts.Count);
@@ -120,7 +120,7 @@ public class SkillInducerTests
     public async Task Gives_up_after_max_attempts()
     {
         var client = new ScriptedLlmClient([WeakCalm, WeakCalm]);
-        var r = await new SkillInducer(client, "m", 0, SkillForm.ClosedLoop).InduceAsync(Request(), StandardActions.Create(), [], 2);
+        var r = await new SkillInducer(client, "m", 0, SkillForm.ClosedLoop, tests: new ScenarioTestOptions(SeedBase: 5_000_000)).InduceAsync(Request(), StandardActions.Create(), [], 2);
         Assert.Null(r.Accepted);
         Assert.Equal(2, r.Attempts.Count);
         Assert.All(r.Attempts, a => Assert.False(a.Accepted));

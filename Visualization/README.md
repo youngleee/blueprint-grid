@@ -26,7 +26,7 @@ Terminal 2, from the repository root:
 dotnet run --project Dungeon.Mars -- --run runs/protocol/test_C_frozen --seed 1001 [--reveal]
 ```
 
-One decision per MARS tick. Colours: red wall, yellow entity in sight (guard, door, item), purple
+One decision per MARS tick. Colours: red wall, orange guard sight, yellow entity in sight (guard, door, item), purple
 remembered floor, blue exit, white floor in sight or unknown; the dot is the agent. Without
 `--reveal` it shows only what the agent knew. The terminal prints each decision and marks the
 decision where a skill was learned. Up/down arrows change the frame rate.

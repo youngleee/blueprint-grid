@@ -1,7 +1,7 @@
 [
   {
     "name": "calm_guard",
-    "description": "Get past a guard without risking its patience: throw food from outside its detection range; else talk from 2 cells and step back after each refusal; adjacent bribes only as a last resort",
+    "description": "Get past a guard without risking its patience: throw food onto a visible side tile to draw it off its post; else talk from 2 cells and step back after each refusal; adjacent bribes only as a last resort",
     "params": [
       {
         "name": "g",
@@ -13,23 +13,23 @@
       "state(g) != hostile"
     ],
     "effect": [
-      "state(g) in [calm, bribed, distracted]"
+      "state(g) in [calm, bribed, distracted, investigating]"
     ],
     "body": [
       {
-        "if": "has(food) and visible(g) and dist(g) <= 3",
+        "if": "has(food) and can_lure(g)",
         "then": [
           {
             "call": "throw",
             "args": [
               "held(food)",
-              "pos(g)"
+              "lure(g)"
             ]
           }
         ]
       },
       {
-        "until": "state(g) in [calm, bribed, distracted]",
+        "until": "state(g) in [calm, bribed, distracted, investigating, hostile]",
         "max": 3,
         "do": [
           {
@@ -66,7 +66,7 @@
         ]
       },
       {
-        "if": "has(coin) and not state(g) in [calm, bribed, distracted]",
+        "if": "has(coin) and state(g) in [idle, alert]",
         "then": [
           {
             "until": "dist(g) <= 1",

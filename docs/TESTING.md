@@ -80,13 +80,13 @@ Use `render` first to find the entity ids and positions for a seed.
 | 5 | Key opens locked door | pick up key, go next to its door, `use key_N door_M` | `success`, door `/` |
 | 6 | Wrong key | `use <other key> <door>` | `failed`, tick +1 |
 | 7 | Jammed door | `use none <jammed door>` repeatedly | sometimes `failed`, eventually `success` |
-| 8 | Guard patience | step within 2 of a guard, `wait` | `alert`, then `hostile` and chasing; the catch comes on a later guard turn, not immediately |
+| 8 | Guard patience | step into a guard’s 60° sight cone within 2 tiles, `wait` | `alert`, then `hostile` and chasing; the catch comes on a later guard turn, not immediately |
 | 8a | Pursuit | let a guard turn hostile, then step away each turn | guard moves one cell per tick towards your last seen position; it catches only on its own turn while adjacent |
 | 8b | Close a door | open a door, stand next to it, `close door_N` | `success`, door `L`/`J`, you cannot walk through; `use` opens it again |
 | 8c | Block a pursuer | with a hostile guard behind an open door, `close` it | guard stops at the door, loses sight, gives up after 4 ticks and walks back to its post; `pursued()` becomes false |
 | 9 | Retreat resets guard | get it alert, step out of range, `debug` | `idle`, patience full |
 | 10 | Food distracts | `give food_N guard_1` adjacent | `distracted`, you can pass; later `alert` again |
-| 11 | Throw from distance | from 2–3 cells, `throw food_N x y` within 4 of the guard | `distracted` without adjacency |
+| 11 | Throw from distance | use `facts` to find a side tile, then `throw food_N x y` | on a successful roll, `investigating`: guard turns and walks to the tile. Cross behind it. `!` marks visible floor in its sight cone |
 | 12 | Coin bribes permanently | `give coin_N guard_1` | stays `bribed` |
 | 13 | Episode over | reach `X`, then `e` | `invalid` |
 | 14 | Chances vary per seed | `render` seeds 1–5 | different calm/food/pick/push values |
@@ -104,7 +104,7 @@ Use `render` first to find the entity ids and positions for a seed.
 | 26 | calm_guard adapts | `play --tier 1 --skills handwritten` for seeds 3, 5, 8: `explore` until the guard is spotted, `calm_guard guard_1` | `success`; the step list differs per seed (e.g. one `talk`, or `go_to` then `talk`) |
 | 27 | open_door picks the tool | `play --seed 1 --tier 2 --skills handwritten`: `goto key_1`, `pick_up`, `explore` until `door_1` (jammed) is spotted, `open_door door_1`, `explore` until `door_2` (locked), `open_door door_2` | steps show `use(none,door_1)` and `use(key_1,door_2)` |
 | 28 | Library passes admission | `skills --test` | all three skills `accepted`, ≥ 16/20 rooms, no lost episode; `block_pursuit` is tested in pursuit rooms |
-| 29 | Weak draft is rejected | `skills --test --file Dungeon.Tests/Fixtures/calm_guard_v2.json` | `calm_guard: rejected … episode lost in 2`; 20 room lines with setup → outcome |
+| 29 | Weak draft on default seeds | `skills --test --file Dungeon.Tests/Fixtures/calm_guard_v2.json` | `calm_guard: accepted … 19/20`; 20 room lines with setup → outcome |
 | 30 | Macro is rejected | `skills --test --file Dungeon.Tests/Fixtures/calm_guard_blind.json` | validator: `a fixed sequence of calls is a macro, not a skill` |
 
 Probabilistic cases (7, 10–12) depend on the seed: the same seed and the same
@@ -148,7 +148,7 @@ Output directory:
 
 | # | Case | Command | Expected |
 |---|---|---|---|
-| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200 --max-decisions 40` | Historical result 168/200; failures are mostly `decision_budget` (pursuit), a few `caught by guard_1` |
+| R1 | Rule baseline | `run --condition R --tier 3 --seeds 1-200 --max-decisions 40` | Historical result before directional sight 168/200; failures are mostly `decision_budget` (pursuit), a few `caught by guard_1` |
 | R1b | Skills help the rules | `run --condition RD --tier 3 --seeds 1-200 --max-decisions 40` | 191/200, fewer decisions than R; `skill_invocations` > 0 in `metrics.csv` |
 | R1e | Pursuit tier | `run --condition R --tier 4 --seeds 1-200 --max-decisions 40`, then RD | R 121/200, RD 138/200 |
 | R1d | Compare skill drafts | `run --condition RD --tier 3 --seeds 1-200 --skills Dungeon.Tests/Fixtures/calm_guard_v1.json` (then v2) | v1 195/200, v2 171/200 (built-in v3: 191/200) |

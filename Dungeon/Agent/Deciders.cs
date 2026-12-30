@@ -101,11 +101,13 @@ public sealed class RuleBasedDecider : IDecider
                 return D("talk", "try to calm guard", g);
         }
 
-        var passable = inSight.FirstOrDefault(e => e.Sighting.Kind == EntityKind.Guard && e.Sighting.State is "calm" or "bribed" or "distracted");
+        var passable = inSight.FirstOrDefault(e => e.Sighting.Kind == EntityKind.Guard
+            && e.Sighting.State is "calm" or "bribed" or "distracted" or "investigating");
         if (passable is not null && !last.StartsWith("explore -> unreachable"))
-            return D("explore", "guard is passable");
+            return D("explore", passable.Sighting.State == "investigating" ? "cross behind the guard" : "guard is passable");
 
-        var item = f.Entities.FirstOrDefault(e => e.Sighting is { Kind: EntityKind.Item, State: "on_floor" });
+        var item = f.Entities.FirstOrDefault(e => e.Sighting is { Kind: EntityKind.Item, State: "on_floor" }
+            && !f.Entities.Any(g => g.Sighting.Kind == EntityKind.Guard && g.Sighting.Position == e.Sighting.Position));
         if (item is not null)
             return item.Distance == 0
                 ? D("pick_up", "standing on item")

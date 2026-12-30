@@ -13,7 +13,7 @@ namespace Dungeon.Mars;
 // the replay frame, so the existing PyGame websocket visualizer draws it unchanged.
 //
 // Raster values (Visualization/main.py RASTER_COLORS): 1 wall (red), 2 entity in sight (yellow),
-// 3 remembered floor (purple), 4 exit (blue), 0 floor in sight / unknown (white).
+// 3 remembered floor (purple), 4 exit (blue), 5 guard vision (orange), 0 floor in sight / unknown (white).
 public class DungeonLayer : RasterLayer
 {
     public static ReplayResult? Replay { get; set; }
@@ -51,6 +51,7 @@ public class DungeonLayer : RasterLayer
                 {
                     '#' => 1,
                     'X' => 4,
+                    '!' => 5,
                     ',' => 3,
                     '.' or ' ' or '@' => 0,
                     _ => 2

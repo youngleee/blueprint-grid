@@ -47,6 +47,23 @@ public sealed class DungeonMap
         }
     }
 
+    // A one-cell side pocket lets a guard leave its post without opening a bypass.
+    internal DungeonMap WithGuardAlcove(Cell post)
+    {
+        foreach (var direction in Enum.GetValues<Direction>())
+        {
+            var side = post.Step(direction);
+            if (!InBounds(side) || IsFloor(side) || Neighbours(side).Count() != 1)
+                continue;
+            if (side.X == 0 || side.Y == 0 || side.X == Width - 1 || side.Y == Height - 1)
+                continue;
+            var tiles = (Tile[,])_tiles.Clone();
+            tiles[side.X, side.Y] = Tile.Floor;
+            return new DungeonMap(tiles, Rooms, Start, Exit);
+        }
+        return this;
+    }
+
     // Debug/visual dump: '#' wall, '.' floor, 'S' start, 'X' exit.
     public string Render()
     {

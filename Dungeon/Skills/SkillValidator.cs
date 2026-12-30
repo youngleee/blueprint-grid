@@ -24,7 +24,7 @@ public sealed record ValidationResult(IReadOnlyList<string> Errors)
 public static partial class SkillValidator
 {
     public static readonly HashSet<string> StateWords =
-        ["idle", "alert", "calm", "distracted", "bribed", "hostile", "open", "closed", "held", "on_floor"];
+        ["idle", "alert", "calm", "distracted", "investigating", "bribed", "hostile", "open", "closed", "held", "on_floor"];
 
     public static readonly HashSet<string> TypeWords =
         ["guard", "locked", "jammed", "key", "lockpick", "food", "coin", "tool"];
@@ -51,7 +51,7 @@ public static partial class SkillValidator
         if (skill.Effect.Count == 0)
             errors.Add("effect: must declare at least one condition (what the skill achieves)");
         else if (!skill.Effect.Any(e => ClaimsProgress(e.Parsed)))
-            errors.Add("effect: must state progress towards the exit — a guard calm, bribed or distracted, a door open, " +
+            errors.Add("effect: must state progress towards the exit — a guard calm, bribed, distracted or investigating, a door open, " +
                        "an item held, or the exit reached (e.g. \"state(g) in [calm, bribed, distracted]\", \"state(d) == open\", " +
                        "\"has(i)\", \"at_exit()\")");
 
@@ -170,7 +170,7 @@ public static partial class SkillValidator
     // becoming alert, being at some distance) is not an achievement and cannot pass as one.
     // Closing a door behind you is progress when it breaks a chase; the scenario test is what
     // decides whether the skill really gets the agent out of trouble.
-    private static readonly HashSet<string> ProgressStates = ["calm", "bribed", "distracted", "open", "closed"];
+    private static readonly HashSet<string> ProgressStates = ["calm", "bribed", "distracted", "investigating", "open", "closed"];
 
     public static bool ClaimsProgress(Condition c) => c switch
     {
@@ -277,6 +277,10 @@ public static partial class SkillValidator
         {
             case NameArg n:
                 return [Param(n.Name) ?? Literal(n.Name) ?? Error($"{path}: unknown name '{n.Name}' (not a parameter or literal)")];
+            case FuncArg { Function: "lure" } f:
+                if ((Param(f.Args[0]) ?? Literal(f.Args[0])) != V.Guard)
+                    Error($"{path}: lure(g) needs a guard parameter");
+                return [V.Int, V.Int];
             case FuncArg { Function: "pos" } f:
             {
                 var t = Param(f.Args[0]) ?? Literal(f.Args[0]);

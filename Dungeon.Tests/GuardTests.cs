@@ -1,5 +1,6 @@
 using Dungeon.Core;
-using Dungeon.Agent;using Dungeon.Entities;
+using Dungeon.Agent;
+using Dungeon.Entities;
 
 namespace Dungeon.Tests;
 
@@ -172,19 +173,85 @@ public class GuardTests
     }
 
     [Fact]
-    public void Throwing_item_near_guard_distracts_it_from_a_distance()
+    public void Guard_sees_only_its_forward_cone()
     {
-        var world = WorldWith(TestMaps.Traits(toss: 1.0, patience: 5),
-            new Item("food_1", ItemType.Food, new Cell(2, 1)));
-        world.Move(Direction.E);
+        var map = TestMaps.Parse("########", "#......#", "#S....X#", "#......#", "########");
+        var guard = new Guard("guard_1", new Cell(4, 2), TestMaps.Traits());
+        var world = TestMaps.World(map, guards: [guard]);
+        var g = G(world);
+        Assert.True(world.GuardSees(g, new Cell(2, 1)));
+        Assert.False(world.GuardSees(g, new Cell(3, 1)));
+        Assert.False(world.GuardSees(g, new Cell(5, 2)));
+        Assert.False(world.GuardSees(g, new Cell(1, 2)));
+    }
+
+    [Fact]
+    public void Hearing_reaches_four_tiles_but_requires_a_walkable_route()
+    {
+        var guard = new Guard("guard_1", new Cell(8, 1), TestMaps.Traits(toss: 1));
+        foreach (var (target, closed, expected) in new[]
+        {
+            (new Cell(4, 1), false, ActionStatus.Success),
+            (new Cell(3, 1), false, ActionStatus.Failed),
+            (new Cell(4, 1), true, ActionStatus.Failed)
+        })
+        {
+            var door = new Door("door_1", new Cell(6, 1), DoorKind.Jammed, 0, 1, isOpen: !closed);
+            var world = TestMaps.World(Map, doors: [door], guards: [guard],
+                items: [TestMaps.AtStart(Map, "food_1", ItemType.Food)]);
+            world.PickUp();
+            Assert.Equal(expected, world.Throw("food_1", target).Status);
+            Assert.Equal(expected == ActionStatus.Success ? new Cell(7, 1) : guard.Post, G(world).Position);
+        }
+    }
+
+    [Fact]
+    public void Throw_to_guard_is_invalid_without_spending_food_or_a_turn()
+    {
+        var world = WorldWith(TestMaps.Traits(toss: 1), TestMaps.AtStart(Map, "food_1", ItemType.Food));
         world.PickUp();
-        // Agent at (2,1), 2 cells from the guard: out of give range, but within throw range of (5,1).
-        var result = world.Throw("food_1", new Cell(5, 1));
-        Assert.Equal(ActionStatus.Success, result.Status);
-        Assert.Equal(GuardState.Distracted, G(world).State);
-        Assert.Equal(ActionStatus.Success, world.Move(Direction.E).Status);
-        Assert.Equal(ActionStatus.Success, world.Move(Direction.E).Status);
-        Assert.Equal(new Cell(4, 1), world.AgentPosition);
+        Assert.Equal(ActionStatus.Invalid, world.Throw("food_1", G(world).Position).Status);
+        Assert.Equal(1, world.Tick);
+        Assert.NotNull(world.HeldItem("food_1"));
+    }
+
+    [Fact]
+    public void Guard_hears_food_behind_it_and_vacates_the_corridor()
+    {
+        var map = TestMaps.Parse("########", "####.###", "#..S..X#", "########");
+        var guard = new Guard("guard_1", new Cell(4, 2), TestMaps.Traits(toss: 1, distractTicks: 3));
+        var world = TestMaps.World(map, guards: [guard], items: [TestMaps.AtStart(map, "food_1", ItemType.Food)]);
+        world.PickUp();
+        var target = new Cell(4, 1);
+        Assert.False(world.GuardSees(G(world), target));
+        Assert.Equal(ActionStatus.Success, world.Throw("food_1", target).Status);
+        Assert.Equal(GuardState.Investigating, G(world).State);
+        Assert.Equal(target, G(world).Position);
+        Assert.False(world.IsPassable(target));
+        world.Move(Direction.E);
+        world.Move(Direction.E);
+        Assert.Equal(GuardState.Investigating, G(world).State);
+        world.Wait();
+        world.Wait();
+        Assert.Equal(guard.Post, G(world).Position);
+        Assert.Equal(GuardState.Idle, G(world).State);
+    }
+
+    [Fact]
+    public void Investigation_stops_when_agent_enters_the_cone()
+    {
+        var map = TestMaps.Parse("########", "#......#", "#......#", "#..S..X#", "########");
+        var guard = new Guard("guard_1", new Cell(4, 3), TestMaps.Traits(toss: 1));
+        var world = TestMaps.World(map, guards: [guard], items: [TestMaps.AtStart(map, "food_1", ItemType.Food)]);
+        world.PickUp();
+        world.Throw("food_1", new Cell(4, 2));
+        world.Move(Direction.N);
+        world.Move(Direction.N);
+        Assert.Equal(GuardState.Investigating, G(world).State);
+        world.Move(Direction.E);
+        Assert.Equal(GuardState.Hostile, G(world).State);
+        Assert.Equal(world.AgentPosition, G(world).LastSeenAgent);
+        Assert.Null(G(world).InvestigationTarget);
     }
 
     [Fact]
@@ -260,7 +327,7 @@ public class PursuitTests
     }
 
     [Fact]
-    public void Throwing_food_distracts_a_hostile_guard()
+    public void Visible_agent_cannot_distract_a_hostile_guard()
     {
         var world = Chase(patience: 1, toss: 1,
             items: [new Item("food_1", ItemType.Food, new Cell(1, 1))]);
@@ -268,8 +335,9 @@ public class PursuitTests
         world.Move(Direction.E);
         world.Wait(); // hostile
         var result = world.Throw("food_1", new Cell(3, 1));
-        Assert.Equal(ActionStatus.Success, result.Status);
-        Assert.Equal(GuardState.Distracted, G(world).State);
+        Assert.Equal(ActionStatus.Failed, result.Status);
+        Assert.Equal(GuardState.Hostile, G(world).State);
+        Assert.Equal(new Cell(3, 1), G(world).Position);
     }
 
     [Fact]

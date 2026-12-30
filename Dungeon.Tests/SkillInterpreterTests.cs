@@ -38,7 +38,7 @@ public class SkillInterpreterTests
         Assert.Equal(ActionKind.Skill, calm.Kind);
         Assert.Equal("calm_guard(g)", calm.Signature);
         Assert.Contains("Needs: known(g) and state(g) != hostile", calm.Description);
-        Assert.Contains("Achieves: state(g) in [calm, bribed, distracted]", calm.Description);
+        Assert.Contains("Achieves: state(g) in [calm, bribed, distracted, investigating]", calm.Description);
         Assert.Contains("calm_guard(g)", Prompts.ChooseActionSystem(space));
     }
 
@@ -135,17 +135,17 @@ public class SkillInterpreterTests
     [Fact]
     public void Argument_functions_resolve_against_memory()
     {
-        var map = TestMaps.Corridor;
+        var map = TestMaps.Parse("###########", "#S.......X#", "#####.#####", "###########");
         var guard = new Guard("guard_1", new Cell(5, 1), TestMaps.Traits(toss: 1.0, patience: 9));
         var (ctx, space) = Setup(TestMaps.World(map, guards: [guard],
                 items: [TestMaps.AtStart(map, "food_1", ItemType.Food)], sightRadius: 5), S("""
-            {"name":"toss_at","params":[{"name":"g","type":"guard"}],"pre":[],"effect":["state(g) == distracted"],
-             "body":[{"call":"pick_up"},{"call":"go_to","args":["g",3]},{"call":"throw","args":["held(food)","pos(g)"]}]}
+            {"name":"toss_at","params":[{"name":"g","type":"guard"}],"pre":[],"effect":["state(g) == investigating"],
+             "body":[{"call":"pick_up"},{"call":"go_to","args":["g",1]},{"call":"go_to","args":["g",1]},{"call":"throw","args":["held(food)","lure(g)"]}]}
             """));
-        // pos(g) expands to the two arguments x y of the guard's last-known cell.
+        // lure(g) expands to the coordinates of the visible side tile.
         var r = Exec(ctx, space, "toss_at", "guard_1");
         Assert.Equal("success", r.Status);
-        Assert.Contains("throw(food_1,(5,1)) -> success", string.Join("\n", r.Steps));
+        Assert.Contains("throw(food_1,(5,2)) -> success", string.Join("\n", r.Steps));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class HandwrittenSkillTests
     public void Calm_guard_switches_strategy_when_throwing_does_not_work()
     {
         // Throw never distracts, talk always works: the skill must fall through to talking.
-        var map = TestMaps.Corridor;
+        var map = TestMaps.Parse("###########", "#..S.....X#", "####.######", "###########");
         var guard = new Guard("guard_1", new Cell(4, 1), TestMaps.Traits(calm: 1.0, toss: 0.0, patience: 9));
         var ctx = new AgentContext(TestMaps.World(map, guards: [guard],
             items: [TestMaps.AtStart(map, "food_1", ItemType.Food)], sightRadius: 4));
@@ -235,7 +235,7 @@ public class HandwrittenSkillTests
         Assert.Equal("success", r.Status);
         Assert.Equal(GuardState.Calm, ctx.World.Guards.Single().State);
         var steps = string.Join("\n", r.Steps);
-        Assert.Contains("throw(food_1,(4,1)) -> failed: nobody reacted", steps);
+        Assert.Contains("throw(food_1,(4,2)) -> failed: nobody reacted", steps);
         Assert.Contains("talk(guard_1) -> success", steps);
     }
 
@@ -259,15 +259,15 @@ public class HandwrittenSkillTests
     [Fact]
     public void Calm_guard_throws_food_from_a_distance()
     {
-        var map = TestMaps.Corridor;
+        var map = TestMaps.Parse("###########", "#..S.....X#", "####.######", "###########");
         var guard = new Guard("guard_1", new Cell(4, 1), TestMaps.Traits(toss: 1.0, patience: 9));
         var ctx = new AgentContext(TestMaps.World(map, guards: [guard],
             items: [TestMaps.AtStart(map, "food_1", ItemType.Food)], sightRadius: 4));
         Space.Execute(ctx, "pick_up", []);
         var r = Space.Execute(ctx, "calm_guard", ["guard_1"]);
         Assert.Equal("success", r.Status);
-        Assert.Equal(GuardState.Distracted, ctx.World.Guards.Single().State);
-        Assert.Equal(new Cell(1, 1), ctx.Position);
+        Assert.Equal(GuardState.Investigating, ctx.World.Guards.Single().State);
+        Assert.Equal(map.Start, ctx.Position);
     }
 
     [Fact]

@@ -2,7 +2,7 @@ using Dungeon.Core;
 
 namespace Dungeon.Entities;
 
-public enum GuardState { Idle, Alert, Calm, Distracted, Bribed, Hostile }
+public enum GuardState { Idle, Alert, Calm, Distracted, Bribed, Hostile, Investigating }
 
 public sealed record GuardTraits(
     double CalmChance,
@@ -33,35 +33,51 @@ public sealed class Guard
     // Ticks the guard tolerates an un-handled agent within detection range before turning hostile.
     public int Patience { get; set; }
 
+    public Direction PostFacing { get; }
+    public Cell Facing { get; private set; }
+    public Cell? InvestigationTarget { get; set; }
+    public int InvestigationRemaining { get; set; }
+
+    public void Face(Cell target)
+    {
+        if (target != Position)
+            Facing = new Cell(target.X - Position.X, target.Y - Position.Y);
+    }
+
     public int DistractedRemaining { get; set; }
 
     // Chase memory: where the agent was last seen, and for how many ticks it has not been seen.
     public Cell? LastSeenAgent { get; set; }
     public int LostTicks { get; set; }
 
-    public bool BlocksMovement => State is GuardState.Idle or GuardState.Alert or GuardState.Hostile;
+    public bool BlocksMovement => State is GuardState.Idle or GuardState.Alert or GuardState.Hostile or GuardState.Investigating;
 
     // States in which talk/give can still change the guard's mind.
     public bool IsPersuadable => State is GuardState.Idle or GuardState.Alert;
 
-    // A thrown item can also draw off a guard that is already chasing.
+    // A pursuer can investigate a sound after losing sight of the agent.
     public bool IsDistractable => IsPersuadable || State == GuardState.Hostile;
 
     public bool AtPost => Position == Post;
 
-    public Guard(string id, Cell post, GuardTraits traits)
+    public Guard(string id, Cell post, GuardTraits traits, Direction postFacing = Direction.W)
     {
         Id = id;
         Post = post;
         Position = post;
+        PostFacing = postFacing;
+        Face(post.Step(postFacing));
         Traits = traits;
         State = GuardState.Idle;
         Patience = traits.MaxPatience;
     }
 
-    public Guard Clone() => new(Id, Post, Traits)
+    public Guard Clone() => new(Id, Post, Traits, PostFacing)
     {
         Position = Position,
+        Facing = Facing,
+        InvestigationTarget = InvestigationTarget,
+        InvestigationRemaining = InvestigationRemaining,
         State = State,
         Patience = Patience,
         DistractedRemaining = DistractedRemaining,

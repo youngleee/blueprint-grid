@@ -26,7 +26,7 @@ public static partial class SkillJson
     // key_for(d) → id of the held key that opens door d
     public static readonly IReadOnlyDictionary<string, int> ArgFunctions = new Dictionary<string, int>
     {
-        ["pos"] = 1, ["held"] = 1, ["key_for"] = 1
+        ["pos"] = 1, ["lure"] = 1, ["held"] = 1, ["key_for"] = 1
     };
 
     private static readonly HashSet<string> Reserved = ["exit", "none", "true", "false", "and", "or", "not", "in"];

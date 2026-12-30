@@ -159,7 +159,7 @@ public static class Navigation
                 continue;
             if (s.Kind == EntityKind.Door && s.State == "closed")
                 return false;
-            if (s.Kind == EntityKind.Guard && s.State is "idle" or "alert" or "hostile")
+            if (s.Kind == EntityKind.Guard && s.State is "idle" or "alert" or "hostile" or "investigating")
                 return false;
         }
         return true;
@@ -232,7 +232,8 @@ public static class Navigation
                 return $"{id} turned hostile and is chasing you";
         }
         var near = ctx.World.Guards.FirstOrDefault(g => ctx.World.IsVisible(g.Position)
-            && g.Position.Manhattan(ctx.Position) <= 1 && g.BlocksMovement);
+            && g.Position.Manhattan(ctx.Position) <= 1 && g.BlocksMovement
+            && g.State != GuardState.Investigating);
         return near is not null ? $"{near} is next to you" : null;
     }
 

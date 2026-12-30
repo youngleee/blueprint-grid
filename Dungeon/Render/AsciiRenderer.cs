@@ -10,7 +10,7 @@ public static class AsciiRenderer
 {
     public const string Legend =
         "@ agent  X exit  # wall  . visible floor  , remembered floor  (blank) unknown\n" +
-        "G guard (g = calm/bribed/distracted; H = hostile/chasing)  L locked door  J jammed door  / open door\n" +
+        "G guard (I = investigating; g = calm/bribed/distracted; H = hostile/chasing)  ! guard sight  L locked door  J jammed door  / open door\n" +
         "k key  p lockpick  f food  c coin  t tool";
 
     // Crops to the bounding box of known floor (plus a 1-cell wall margin) so output stays small.
@@ -54,7 +54,12 @@ public static class AsciiRenderer
         if (visible)
         {
             if (world.GuardAt(c) is { } guard)
-                return guard.State == GuardState.Hostile ? 'H' : guard.BlocksMovement ? 'G' : 'g';
+                return guard.State switch
+                {
+                    GuardState.Hostile => 'H',
+                    GuardState.Investigating => 'I',
+                    _ => guard.BlocksMovement ? 'G' : 'g'
+                };
             if (world.DoorAt(c) is { } door)
                 return door.IsOpen ? '/' : door.Kind == DoorKind.Locked ? 'L' : 'J';
             if (world.Items.FirstOrDefault(i => i.Position == c) is { } item)
@@ -62,6 +67,8 @@ public static class AsciiRenderer
         }
         if (c == world.Map.Exit)
             return 'X';
+        if (visible && world.Guards.Any(g => (reveal || world.IsVisible(g.Position)) && world.GuardSees(g, c)))
+            return '!';
         return visible ? '.' : ',';
     }
 
@@ -85,7 +92,7 @@ public static class AsciiRenderer
             $"inventory: {(world.Inventory.Any() ? string.Join(", ", world.Inventory) : "-")}"
         };
         foreach (var g in world.Guards.Where(g => world.IsVisible(g.Position)))
-            lines.Add($"  {g.Id} at {g.Position}: {g.State.ToString().ToLowerInvariant()}");
+            lines.Add($"  {g.Id} at {g.Position}: {g.State.ToString().ToLowerInvariant()}, facing {g.Facing}");
         foreach (var d in world.Doors.Where(d => world.IsVisible(d.Position)))
             lines.Add($"  {d.Id} at {d.Position}: {d.Kind.ToString().ToLowerInvariant()}, {(d.IsOpen ? "open" : "closed")}");
         foreach (var i in world.Items.Where(i => !i.IsHeld && world.IsVisible(i.Position!.Value)))

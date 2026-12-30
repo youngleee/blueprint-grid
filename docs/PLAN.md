@@ -163,27 +163,28 @@ the `outcome` stream.
 
 **Guard**
 
-Guard posted on a corridor chokepoint. Talk/give/throw only work while the
-guard is `idle` or `alert`. Its patience runs out if the agent stays in
-detection range; then it turns `hostile`, leaves its post and pursues. It
-cannot open doors, and a closed door blocks both its movement and its sight.
+Guards face the approach from the start. Their 60° vision cone extends two
+cells, or three while chasing. Walls and closed doors block sight. The map
+generator adds a side alcove where a single floor tile can be carved safely.
 
 | State | Transition | Probability (range) |
 |---|---|---|
-| `idle` | agent within 2 cells with line of sight → `alert`, patience reset | 1.0 |
-| `alert` | agent leaves detection range → `idle`, patience reset | 1.0 |
+| `idle` | agent enters the sight cone → `alert`, patience reset | 1.0 |
+| `alert` | agent leaves the sight cone → `idle`, patience reset | 1.0 |
 | `alert` | `talk` (range 2) → `calm` (permanent, lets agent pass) | p_calm ∈ [0.3, 0.7] |
 | `alert` | `give(food)` (adjacent) → `distracted(k)` | p_food ∈ [0.5, 0.9] |
 | `alert` | `give(coin)` (adjacent) → `bribed` (permanent) | p_coin ∈ [0.2, 0.8] |
-| `idle`/`alert` | `throw(item, cell)` within 4 of guard → `distracted(k)` | p_throw ∈ [0.6, 1.0] |
+| `idle`/`alert` or pursuer without sight | hears a throw within 4 cells and can reach it → `investigating` | p_throw ∈ [0.6, 1.0] |
+| `investigating` | turns and walks to the landing tile, inspects for 3–6 ticks, returns to post | 1.0 |
+| `investigating` | sees the agent → `hostile` | 1.0 |
 | `alert` | patience runs out (P ∈ [3, 5] ticks in range, not persuaded) → `hostile`, starts a chase | 1.0 |
 | `hostile` | sees the agent within 3 cells → remembers the spot; walks one cell per tick towards it; adjacent at its turn → **catches, episode fails** | 1.0 |
 | `hostile` | cannot see the agent for 4 ticks → gives up, `idle`, walks back to its post | 1.0 |
 | `distracted(k)` | after k ticks → `alert` (if agent in range) or `idle` | k ∈ [3, 6] |
 
-A thrown item distracts a hostile guard too (`p_throw`); `talk` and `give` do
-not work on one. `idle`, `alert`, `hostile` block movement; `calm`, `bribed`,
-`distracted` do not. A guard never enters the agent's cell and never catches on
+A pursuer that sees the agent ignores throws. A guard blocks its current
+tile while idle, alert, investigating or hostile. Calm, bribed and distracted
+guards let the agent pass. A guard never enters the agent's cell and never catches on
 the turn it becomes hostile or steps next to the agent: catching spends its
 whole turn. Closing a door between the agent and a pursuer blocks both its path
 and its line of sight, which starts the 4-tick give-up.
@@ -227,7 +228,7 @@ in rooms, picked up with `pick_up`. `tool` is a distractor until traps exist.
 | `pick_up` | — | picks the item on the agent's cell |
 | `talk` | `guard` | within 2 cells, line of sight |
 | `give` | `item, guard` | guard adjacent (Chebyshev 1); food → distracted, coin → bribed |
-| `throw` | `item, cell` | cell within 3, floor, line of sight; distracts guards within 4 |
+| `throw` | `item, cell` | visible floor within 3, away from agent and guards; audible within 4 |
 | `use` | `item \| none, door` | door orthogonally adjacent; `none` = push |
 | `close` | `door` | open door orthogonally adjacent; blocks guards too |
 
@@ -268,17 +269,18 @@ preconditions, effects and branches, and evaluated against a `FactSet`:
 
 | Predicate | Type | Meaning |
 |---|---|---|
+| `can_lure(g)` | bool | a visible side tile within throw range is available |
 | `visible(x)` | bool | entity or `exit` in sight now |
 | `known(x)` | bool | seen at some point (or held) |
 | `adjacent(x)` | bool | orthogonally adjacent |
 | `has(x)` | bool | holding item id `x` or any item of type `x` |
 | `at_exit()` | bool | standing on the exit |
-| `state(x)` | text | last-known state: guard `idle/alert/calm/distracted/bribed/hostile`, door `open/closed`, item `held/on_floor` |
+| `state(x)` | text | last-known state: guard `idle/alert/calm/distracted/investigating/bribed/hostile`, door `open/closed`, item `held/on_floor` |
 | `type(x)` | text | `guard`, `locked`, `jammed`, `key`, `food`, … |
 | `dist(x)` | int | Chebyshev distance to last-known position |
 | `count(t)` | int | held items of type or id `t` |
 | `has_key(d)` | bool | holding the key that opens door `d` |
-| `guard_adjacent()` | bool | a guard is next to the agent and will catch it on its next turn unless stopped |
+| `guard_adjacent()` | bool | an idle, alert or hostile guard is adjacent |
 | `pursued()` | bool | a hostile guard is in sight (a closed door between agent and guard clears it) |
 
 Combine with `and`, `or`, `not`, parentheses or `and(...)`/`or(...)`/`not(...)`;
@@ -422,7 +424,7 @@ runs both):
    - **closed-loop rule:** at least one `if`/`until` whose condition reads
      facts (`if: "true"` does not count). A fixed sequence is rejected as a
      macro. For ablation E the inverse *macro form* applies (§7.3);
-   - the effect must claim progress: a guard calm / bribed / distracted, a
+   - the effect must claim progress: a guard calm / bribed / distracted / investigating, a
      door open (or closed, for an escape skill), an item held, the exit
      reached, or `not guard_adjacent()` / `not pursued()`;
    - not a renamed copy of an existing skill (same params, contract, body).
@@ -458,11 +460,10 @@ tested on 40 disjoint blocks of 20 rooms:
 Pass rates barely separate the drafts (median 94 / 94 / 82 %); *losing the
 episode* does — v2 lost an episode in 20/20 blocks, v1 in 0/20. Hence the
 zero-loss rule. Measured error rates on these drafts: a good skill is wrongly
-rejected in ~5 % of seed blocks, a weak one wrongly accepted in ~10 %. The
-default test seeds accept v1 and v3 and reject v2; `ScenarioTesterTests`
-pins the current counts (v3 40/40). The pursuit rules changed v3's number
-because a guard no longer catches on the turn it turns hostile; v1 and v2 are
-unchanged. Testing one skill takes ~10 ms.
+rejected in ~5 % of seed blocks, a weak one wrongly accepted in ~10 %. These figures predate directional sight. With directional sight and side tiles,
+the same admission rule accepts v1 in 39/40 blocks, v3 in 40/40 and v2 in 13/40.
+All three pass the default seed block. The rejection regression uses seed
+5,000,000, where v2 loses two episodes. Testing one skill takes ~10 ms.
 
 The tester also found a flaw in a hand-written skill: `open_door` was
 "applicable" to locked doors without key or lockpick, where it can never
@@ -509,6 +510,7 @@ Repeat    := { repeat: int ≥ 1, do: [Stmt]+ }
 Fail      := { fail: string }
 Cond      := condition string, language of §5.6 (parameters resolved by binding)
 Arg       := param name | literal (id, number, "none", "exit")
+           | lure(g)    → two args: x and y of the visible side tile
            | pos(x)     → two args: x and y of x's last-known position
            | held(t)    → id of a held item of type or id t
            | key_for(d) → id of the held key that opens door d
@@ -539,15 +541,15 @@ open (max 6): key if held, else lockpick if locked, else push if jammed, else
   "name": "calm_guard",
   "params": [{ "name": "g", "type": "guard" }],
   "pre": ["known(g)", "state(g) != hostile"],
-  "effect": ["state(g) in [calm, bribed, distracted]"],
+  "effect": ["state(g) in [calm, bribed, distracted, investigating]"],
   "body": [
-    { "if": "has(food) and visible(g) and dist(g) <= 3", "then": [
-      { "call": "throw", "args": ["held(food)", "pos(g)"] } ] },
-    { "until": "state(g) in [calm, bribed, distracted]", "max": 3, "do": [
+    { "if": "has(food) and can_lure(g)", "then": [
+      { "call": "throw", "args": ["held(food)", "lure(g)"] } ] },
+    { "until": "state(g) in [calm, bribed, distracted, investigating, hostile]", "max": 3, "do": [
       { "until": "dist(g) <= 2", "max": 3, "do": [{ "call": "go_to", "args": ["g", 2] }] },
       { "call": "talk", "args": ["g"] },
       { "if": "state(g) == alert", "then": [{ "call": "retreat", "args": ["g", 3] }] } ] },
-    { "if": "has(coin) and not state(g) in [calm, bribed, distracted]", "then": [
+    { "if": "has(coin) and state(g) in [idle, alert]", "then": [
       { "until": "dist(g) <= 1", "max": 3, "do": [{ "call": "go_to", "args": ["g", 1] }] },
       { "call": "give", "args": ["held(coin)", "g"] } ] }
   ]
@@ -556,7 +558,7 @@ open (max 6): key if held, else lockpick if locked, else push if jammed, else
 
 Design notes, each from a run, not assumed:
 
-1. *Throw from range first.* Food thrown from ≤ 3 cells distracts without
+1. *Throw from range first.* Food thrown to a visible side tile can lure the guard away without
    spending patience; giving it needs adjacency, where a refusal plus the step
    away can exhaust patience (observed: give → refuse → retreat → caught).
 2. *Retreat after each refusal.* Leaving detection range resets patience; this
@@ -570,8 +572,7 @@ Design notes, each from a run, not assumed:
 guard. This is the second *kind* of skill in the library: it changes the
 situation rather than pacifying an entity, and it needs `close`.
 
-**Draft history (corrected in week 7; the week-6 notes had v1 and v2 mixed
-up).** Three drafts were written, all kept as test fixtures in
+**Draft history before directional sight.** Three drafts were written, all kept as test fixtures in
 `Dungeon.Tests/Fixtures/`:
 
 | Draft | Strategy | RD tier 3 (200 seeds) | vs R (exact McNemar) |
@@ -962,7 +963,7 @@ reported as results.
 | Induced skills are trivial macros anyway | medium | high | Closed-loop is a validator requirement for condition C (§3 property 2); E quantifies the difference |
 | A already solves everything | medium | high | Compare turns on shared successes; stochastic entities punish open-loop play |
 | Simple rules (R) already solve everything | medium | high | R is 84.0 % on tier 3 (200 seeds); RD with a closed-loop skill is 95.5 % (p = 0.00012), so there is headroom skills can use. Report C vs. R honestly (H4) |
-| LLM-induced skills are worse than hand-written ones | high | high | One of three hand-written `calm_guard` drafts was no better than R. Calibrated scenario tests (§6.4) reject that draft in 36/40 seed blocks; RD is the reference for what a good skill achieves |
+| LLM-induced skills are worse than hand-written ones | high | high | One of three hand-written `calm_guard` drafts was no better than R. Calibrated scenario tests (§6.4) reject that draft in 27/40 seed blocks; RD is the reference for what a good skill achieves |
 | Scenario tester misjudges skills | medium | high | Measured error rates (§6.4): ~5 % false reject, ~10 % false accept on the calibration drafts. Report accepted skills' full-episode performance, not only their test pass rate |
 | Tester rooms differ from real dungeons | medium | medium | Start distances calibrated on real first sightings; one entity per room. Multi-entity situations are untested — a stated limitation |
 | Environment work overruns | high | high | Guard + Door only until week 10; checkpoint at week 8 |

@@ -73,6 +73,7 @@ public static class ScenarioGenerator
             .ToList();
         Shuffle(kinds, rng);
 
+        var approach = Distances(map, map.Start, new HashSet<Cell>());
         var doors = new List<Door>();
         var guards = new List<Guard>();
         var items = new List<Item>();
@@ -86,6 +87,8 @@ public static class ScenarioGenerator
             switch (kinds[i])
             {
                 case "guard":
+                    var facing = Enum.GetValues<Direction>().First(d =>
+                        approach.TryGetValue(cell.Step(d), out var distance) && distance < approach[cell]);
                     var guard = new Guard($"guard_{guards.Count + 1}", cell, new GuardTraits(
                         rng.Range(o.CalmMin, o.CalmMax),
                         rng.Range(o.FoodMin, o.FoodMax),
@@ -93,7 +96,7 @@ public static class ScenarioGenerator
                         rng.Range(o.ThrowMin, o.ThrowMax),
                         o.DistractMinTicks,
                         o.DistractMaxTicks,
-                        rng.Next(o.MinPatience, o.MaxPatience + 1)));
+                        rng.Next(o.MinPatience, o.MaxPatience + 1)), facing);
                     guards.Add(guard);
                     items.Add(PlaceItem(map, region, occupied, rng, $"food_{items.Count + 1}", ItemType.Food));
                     break;
@@ -119,6 +122,8 @@ public static class ScenarioGenerator
             items.Add(PlaceItem(map, firstRegion, occupied, rng, $"{type.ToString().ToLowerInvariant()}_{items.Count + 1}", type));
         }
 
+        foreach (var guard in guards)
+            map = map.WithGuardAlcove(guard.Post);
         return new Scenario(map, doors, guards, items);
     }
 

@@ -5,8 +5,8 @@ using Dungeon.Entities;
 namespace Dungeon.Skills;
 
 // Defaults calibrated in week 7 (PLAN §6.4): 20 rooms, ≥ 16 passes and no lost episode. Over 40
-// disjoint seed blocks this accepted the two good calm_guard drafts in 39/40 and 37/40 blocks and
-// the weak draft in 4/40; a pass-rate threshold alone accepted the weak draft in 29/40.
+// disjoint seed blocks this accepted the two good calm_guard drafts in 39/40 and 40/40 blocks and
+// the weak draft in 13/40 under directional sight.
 public sealed record ScenarioTestOptions(
     int Count = 20,
     int Required = 16,
@@ -135,6 +135,7 @@ public static class ScenarioTester
                 case ParamType.Guard or ParamType.Target:
                 {
                     var id = p.FixedId ?? $"guard_{guards.Count + 1}";
+                    tiles[slot, CorridorY - 1] = Tile.Floor;
                     guards.Add(new Guard(id, new Cell(slot++, CorridorY), new GuardTraits(
                         rng.Range(t.CalmMin, t.CalmMax), rng.Range(t.FoodMin, t.FoodMax),
                         rng.Range(t.CoinMin, t.CoinMax), rng.Range(t.ThrowMin, t.ThrowMax),
@@ -227,7 +228,7 @@ public static class ScenarioTester
                     guards.Add(new Guard(gid, new Cell(guardSlot++, CorridorY), new GuardTraits(
                         rng.Range(t.CalmMin, t.CalmMax), rng.Range(t.FoodMin, t.FoodMax),
                         rng.Range(t.CoinMin, t.CoinMax), rng.Range(t.ThrowMin, t.ThrowMax),
-                        t.DistractMinTicks, t.DistractMaxTicks, rng.Next(t.MinPatience, t.MaxPatience + 1)))
+                        t.DistractMinTicks, t.DistractMaxTicks, rng.Next(t.MinPatience, t.MaxPatience + 1)), Direction.E)
                     {
                         State = GuardState.Hostile,
                         LastSeenAgent = new Cell(CorridorStart + 1, CorridorY)

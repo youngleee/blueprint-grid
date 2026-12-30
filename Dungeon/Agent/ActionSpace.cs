@@ -167,7 +167,7 @@ public static class StandardActions
             "Give a held item to an adjacent guard. Food may distract it for a few ticks, a coin may bribe it permanently; may be refused.",
             (w, a) => w.Give(a[0], a[1]));
         yield return Prim("throw", [new("item", ParamType.Item), new("x", ParamType.Int), new("y", ParamType.Int)],
-            "Throw a held item onto a visible floor cell within 3 cells. Guards within 4 cells of where it lands may be distracted for a few ticks.",
+            "Throw a held item onto a visible floor tile within 3 cells, away from yourself and guards. Guards within 4 cells may hear it and walk to investigate. A pursuer that sees you keeps chasing.",
             (w, a) => w.Throw(a[0], new Cell(int.Parse(a[1]), int.Parse(a[2]))));
         yield return Prim("use", [new("item", ParamType.ItemOrNone), new("door", ParamType.Door)],
             "Use a held item on an orthogonally adjacent door, or 'none' to push it. Keys open their own door; lockpicks and pushing may fail.",

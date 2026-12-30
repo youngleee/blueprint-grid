@@ -173,6 +173,16 @@ public sealed class SkillInterpreter
             case NameArg n:
                 into.Add(Bound(n.Name));
                 return null;
+            case FuncArg { Function: "lure" } f:
+            {
+                var id = Bound(f.Args[0]);
+                var target = FactSet.From(_ctx).Entities.FirstOrDefault(e => e.Sighting.Id == id)?.LureTarget;
+                if (target is not { } tile)
+                    return $"lure({id}): no visible side tile";
+                into.Add(tile.X.ToString());
+                into.Add(tile.Y.ToString());
+                return null;
+            }
             case FuncArg { Function: "pos" } f:
             {
                 var id = Bound(f.Args[0]);

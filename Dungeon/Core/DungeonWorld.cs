@@ -15,7 +15,7 @@ public sealed class DungeonWorld
 {
     public const int DefaultSightRadius = 3;
     public const int ThrowRange = 3;
-    public const int ThrowDistractRadius = 4;
+    public const int HearingRadius = 4;
     public const int TalkRange = 2;
 
     private readonly bool[,] _known;
@@ -227,25 +227,33 @@ public sealed class DungeonWorld
         var item = HeldItem(itemId);
         if (item is null)
             return Invalid(name, $"not holding {itemId}");
-        if (!Map.IsFloor(target) || IsOpaque(target) || AgentPosition.Chebyshev(target) > ThrowRange
+        if (!Map.IsFloor(target) || IsOpaque(target) || GuardAt(target) is not null || target == AgentPosition
+            || AgentPosition.Chebyshev(target) > ThrowRange
             || !Visibility.HasLineOfSight(AgentPosition, target, IsOpaque))
             return Invalid(name, $"cannot throw to {target}");
 
         item.Position = target;
-        var distracted = new List<Guard>();
+        var investigating = new List<Guard>();
         foreach (var guard in _guards)
         {
-            if (!guard.IsDistractable || guard.Position.Chebyshev(target) > ThrowDistractRadius)
+            if (!guard.IsDistractable || guard.Position.Chebyshev(target) > HearingRadius)
                 continue;
-            if (!OutcomeRng.Chance(guard.Traits.ThrowChance))
+            if (guard.State == GuardState.Hostile && GuardSees(guard, AgentPosition))
                 continue;
-            guard.State = GuardState.Distracted;
-            guard.DistractedRemaining = RollDistraction(guard);
-            distracted.Add(guard);
+            if (GuardStep(guard, target) is null || !OutcomeRng.Chance(guard.Traits.ThrowChance))
+                continue;
+
+            guard.State = GuardState.Investigating;
+            guard.InvestigationTarget = target;
+            guard.InvestigationRemaining = RollDistraction(guard);
+            guard.LastSeenAgent = null;
+            guard.LostTicks = 0;
+            guard.Face(target);
+            investigating.Add(guard);
         }
         EndTick();
-        return distracted.Count > 0
-            ? new ActionResult(name, ActionStatus.Success, $"distracted {string.Join(", ", distracted)}")
+        return investigating.Count > 0
+            ? new ActionResult(name, ActionStatus.Success, $"investigating {target}: {string.Join(", ", investigating)}")
             : new ActionResult(name, ActionStatus.Failed, "nobody reacted");
     }
 
@@ -353,22 +361,74 @@ public sealed class DungeonWorld
         }
     }
 
-    private bool GuardSees(Guard guard, int radius) =>
-        guard.Position.Chebyshev(AgentPosition) <= radius
-        && Visibility.HasLineOfSight(guard.Position, AgentPosition, IsOpaque);
+    // A 60° cone: the target must be ahead and within 30° of the facing vector.
+    public bool GuardSees(Guard guard, Cell target)
+    {
+        if (!guard.BlocksMovement || target == guard.Position)
+            return false;
+        var radius = guard.State == GuardState.Hostile ? guard.Traits.ChaseSight : guard.Traits.DetectionRadius;
+        if (guard.Position.Chebyshev(target) > radius)
+            return false;
+        var dx = target.X - guard.Position.X;
+        var dy = target.Y - guard.Position.Y;
+        var forward = guard.Facing.X * dx + guard.Facing.Y * dy;
+        var sideways = guard.Facing.X * dy - guard.Facing.Y * dx;
+        return forward > 0 && forward * forward >= 3 * sideways * sideways
+            && Visibility.HasLineOfSight(guard.Position, target, IsOpaque);
+    }
+
+    private void StartChase(Guard guard)
+    {
+        guard.State = GuardState.Hostile;
+        guard.InvestigationTarget = null;
+        guard.InvestigationRemaining = 0;
+        guard.LastSeenAgent = AgentPosition;
+        guard.LostTicks = 0;
+        guard.Face(AgentPosition);
+    }
+
+    private void Investigate(Guard guard)
+    {
+        var target = guard.InvestigationTarget!.Value;
+        if (guard.Position == target)
+        {
+            if (--guard.InvestigationRemaining > 0)
+                return;
+        }
+        else if (GuardStep(guard, target) is { } next && next != AgentPosition)
+        {
+            guard.Face(next);
+            guard.Position = next;
+            return;
+        }
+
+        guard.InvestigationTarget = null;
+        guard.InvestigationRemaining = 0;
+        guard.State = GuardState.Idle;
+        guard.Patience = guard.Traits.MaxPatience;
+        guard.Face(guard.AtPost ? guard.Post.Step(guard.PostFacing) : guard.Post);
+    }
 
     // One guard's turn. Returns true if it caught the agent. Every branch does at most one thing:
     // change its mind, take one step, or catch.
     private bool UpdateGuard(Guard guard)
     {
-        var inRange = GuardSees(guard, guard.Traits.DetectionRadius);
+        var inRange = GuardSees(guard, AgentPosition);
 
         switch (guard.State)
         {
+            case GuardState.Investigating:
+                if (inRange)
+                    StartChase(guard);
+                else
+                    Investigate(guard);
+                break;
             case GuardState.Distracted:
                 if (--guard.DistractedRemaining <= 0)
                 {
-                    guard.State = inRange ? GuardState.Alert : GuardState.Idle;
+                    guard.State = GuardState.Idle;
+                    if (GuardSees(guard, AgentPosition))
+                        guard.State = GuardState.Alert;
                     guard.Patience = guard.Traits.MaxPatience;
                 }
                 break;
@@ -379,7 +439,12 @@ public sealed class DungeonWorld
             case GuardState.Idle when !guard.AtPost:
                 // Walking back after a chase; stays put if a closed door now lies in between.
                 if (GuardStep(guard, guard.Post) is { } home && home != AgentPosition)
+                {
+                    guard.Face(home);
                     guard.Position = home;
+                    if (guard.AtPost)
+                        guard.Face(guard.Post.Step(guard.PostFacing));
+                }
                 break;
             case GuardState.Alert when !inRange:
                 guard.State = GuardState.Idle;
@@ -387,15 +452,12 @@ public sealed class DungeonWorld
                 break;
             case GuardState.Alert:
                 if (--guard.Patience <= 0)
-                {
-                    guard.State = GuardState.Hostile;
-                    guard.LastSeenAgent = AgentPosition;
-                    guard.LostTicks = 0;
-                }
+                    StartChase(guard);
                 break;
             case GuardState.Hostile:
-                if (GuardSees(guard, guard.Traits.ChaseSight))
+                if (inRange)
                 {
+                    guard.Face(AgentPosition);
                     guard.LastSeenAgent = AgentPosition;
                     guard.LostTicks = 0;
                     // Catching is the guard's whole turn: it must already be standing next to the agent.
@@ -407,10 +469,15 @@ public sealed class DungeonWorld
                     guard.State = GuardState.Idle;
                     guard.Patience = guard.Traits.MaxPatience;
                     guard.LastSeenAgent = null;
+                    guard.Face(guard.AtPost ? guard.Post.Step(guard.PostFacing) : guard.Post);
                     break;
                 }
                 if (guard.LastSeenAgent is { } target && GuardStep(guard, target) is { } next && next != AgentPosition)
+                {
+                    if (!inRange)
+                        guard.Face(next);
                     guard.Position = next;
+                }
                 break;
         }
         return false;

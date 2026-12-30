@@ -147,6 +147,7 @@ public static class Predicates
     public static readonly IReadOnlyDictionary<string, (int Arity, ValueType Type)> Signatures =
         new Dictionary<string, (int, ValueType)>
         {
+            ["can_lure"] = (1, ValueType.Bool),
             ["visible"] = (1, ValueType.Bool),   // entity or exit in sight right now
             ["known"] = (1, ValueType.Bool),     // entity or exit seen at some point
             ["adjacent"] = (1, ValueType.Bool),  // orthogonally adjacent
@@ -157,7 +158,7 @@ public static class Predicates
             ["dist"] = (1, ValueType.Int),       // Chebyshev distance to last-known position
             ["count"] = (1, ValueType.Int),      // number of held items of a type
             ["has_key"] = (1, ValueType.Bool),   // holding the key that opens door x
-            ["guard_adjacent"] = (0, ValueType.Bool), // a guard is next to the agent and will catch it next turn
+            ["guard_adjacent"] = (0, ValueType.Bool), // an idle, alert or hostile guard is adjacent
             ["pursued"] = (0, ValueType.Bool),    // a hostile guard can still reach the agent
         };
 
@@ -172,6 +173,7 @@ public static class Predicates
             "at_exit" => f.Exit is { } x && f.Position == x,
             "guard_adjacent" => f.GuardAdjacent,
             "pursued" => f.GuardPursuing,
+            "can_lure" => Entity(a)?.LureTarget is not null,
             "visible" when a == "exit" => f.ExitInSight,
             "visible" => Entity(a)?.InSight ?? false,
             "known" when a == "exit" => f.Exit is not null,
